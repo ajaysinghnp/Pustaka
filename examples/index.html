@@ -133,43 +133,6 @@
       }
     });
 
-    // Handle canvas resize
-    const resizeCanvas = () => {
-      const container = canvas.parentElement;
-      const containerRect = container.getBoundingClientRect();
-
-      // Get maximum available space with some padding
-      const maxWidth = containerRect.width - 10;
-      const maxHeight = window.innerHeight - 50;
-
-      // Calculate dimensions that maintain A4 aspect ratio
-      let width, height;
-
-      width = maxWidth;
-      height = maxHeight;
-
-      // Ensure we don't exceed maximum dimensions
-      width = Math.min(width, maxWidth);
-      height = Math.min(height, maxHeight);
-
-      // Apply the calculated dimensions
-      canvas.style.width = width + 'px';
-      canvas.style.height = height + 'px';
-
-      // Set the actual canvas size (accounting for device pixel ratio)
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-
-      // Notify the PDF book of the resize
-      if (Pustaka) {
-        Pustaka.resize(width * dpr, height * dpr);
-      }
-    };
-
-    window.addEventListener('resize', resizeCanvas);
-    resizeCanvas();
-
     // Load a sample PDF (replace with your own URL)
     initializePustaka('./sample.pdf');
   </script>

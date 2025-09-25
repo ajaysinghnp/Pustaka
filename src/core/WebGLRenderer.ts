@@ -41,8 +41,7 @@ export class WebGLRenderer {
   private previousTexture: WebGLTexture | null = null;
   private orientation: 'landscape' | 'portrait' = 'landscape';
   private projectionMatrix: Float32Array = new Float32Array(16);
-  private currentPageAspect: number = A4_ASPECT; // Add this
-  private previousPageAspect: number = A4_ASPECT; // Add this
+  // private currentPageAspect: number = A4_ASPECT; // Add this
 
   private flippingPage: {
     isFlipping: boolean;
@@ -96,13 +95,31 @@ export class WebGLRenderer {
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
 
-    // Define quad geometry
+    // Define unit quad geometry (0 to 1)
     const positions = new Float32Array([
-      -1.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0,
+      0.0,
+      0.0,
+      0.0, // Bottom left
+      1.0,
+      0.0,
+      0.0, // Bottom right
+      1.0,
+      1.0,
+      0.0, // Top right
+      0.0,
+      1.0,
+      0.0, // Top left
     ]);
 
     const textureCoords = new Float32Array([
-      0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0,
+      0.0,
+      1.0, // Bottom left
+      1.0,
+      1.0, // Bottom right
+      1.0,
+      0.0, // Top right
+      0.0,
+      0.0, // Top left
     ]);
 
     const indices = new Uint16Array([0, 1, 2, 0, 2, 3]);
@@ -161,14 +178,13 @@ export class WebGLRenderer {
 
   loadPageTexture(page: pustakaPage, isPrevious: boolean = false): void {
     const { gl } = this.context;
-    const aspect = page.width / page.height;
+    // const aspect = page.width / page.height;
 
     if (isPrevious) {
       if (this.previousTexture) {
         gl.deleteTexture(this.previousTexture);
       }
       this.previousTexture = createTexture(gl, page.canvas);
-      this.previousPageAspect = aspect; // Set the aspect ratio
       page.texture = this.previousTexture;
     } else {
       if (this.currentTexture) {
@@ -177,10 +193,9 @@ export class WebGLRenderer {
           gl.deleteTexture(this.previousTexture);
         }
         this.previousTexture = this.currentTexture;
-        this.previousPageAspect = this.currentPageAspect; // Move aspect too
       }
       this.currentTexture = createTexture(gl, page.canvas);
-      this.currentPageAspect = aspect; // Set the aspect ratio
+      // this.currentPageAspect = aspect; // Set the aspect ratio
       page.texture = this.currentTexture;
     }
   }
@@ -265,56 +280,6 @@ export class WebGLRenderer {
       this.renderFlippingPage(currentPage);
     } else {
       this.renderStaticPages(currentPage);
-    }
-  }
-
-  private createProjectionMatrix(): Float32Array {
-    const canvas = this.context.canvas;
-    const canvasAspect = canvas.width / canvas.height;
-
-    if (this.orientation === 'landscape') {
-      // For two-page spread
-      const spreadAspect = 2 * A4_ASPECT;
-      const scale = Math.min(1, canvasAspect / spreadAspect);
-      return new Float32Array([
-        scale / canvasAspect,
-        0,
-        0,
-        0,
-        0,
-        scale,
-        0,
-        0,
-        0,
-        0,
-        -1,
-        0,
-        0,
-        0,
-        0,
-        1,
-      ]);
-    } else {
-      // For single page
-      const scale = Math.min(1, canvasAspect / A4_ASPECT);
-      return new Float32Array([
-        scale / canvasAspect,
-        0,
-        0,
-        0,
-        0,
-        scale,
-        0,
-        0,
-        0,
-        0,
-        -1,
-        0,
-        0,
-        0,
-        0,
-        1,
-      ]);
     }
   }
 
@@ -426,109 +391,6 @@ export class WebGLRenderer {
     }
   }
 
-  private renderSinglePage(): void {
-    const { gl, buffers, uniforms, attributes } = this.context;
-
-    if (this.currentTexture) {
-      const modelViewMatrix = new Float32Array([
-        this.currentPageAspect,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        1,
-      ]);
-
-      gl.uniformMatrix4fv(uniforms.uModelViewMatrix, false, modelViewMatrix);
-      gl.bindTexture(gl.TEXTURE_2D, this.currentTexture);
-      this.bindAndDrawPage(buffers, attributes, uniforms);
-    }
-  }
-
-  private renderTwoPageSpread(currentPage: number): void {
-    const { gl, buffers, uniforms, attributes } = this.context;
-
-    // Use the stored aspect ratios or fallback to A4
-    const leftAspect = this.previousPageAspect;
-    const rightAspect = this.currentPageAspect;
-
-    // Calculate total width for centering
-    const totalWidth = leftAspect + rightAspect;
-
-    // Center position for the entire spread
-    const centerX = -totalWidth / 2;
-
-    // console.log('Rendering two-page spread:', {
-    //   currentPage,
-    //   leftAspect,
-    //   rightAspect,
-    //   totalWidth,
-    //   centerX,
-    // });
-
-    // Left page (current page - 1)
-    if (currentPage > 1 && this.previousTexture) {
-      const leftPageMatrix = new Float32Array([
-        leftAspect,
-        0,
-        0,
-        0, // Scale X by page aspect
-        0,
-        1,
-        0,
-        0, // Scale Y by 1
-        0,
-        0,
-        1,
-        0, // No scale on Z
-        centerX + leftAspect / 2,
-        0,
-        0,
-        1, // Position
-      ]);
-
-      gl.uniformMatrix4fv(uniforms.uModelViewMatrix, false, leftPageMatrix);
-      gl.bindTexture(gl.TEXTURE_2D, this.previousTexture);
-      this.bindAndDrawPage(buffers, attributes, uniforms);
-    }
-
-    // Right page (current page)
-    if (this.currentTexture) {
-      const rightPageMatrix = new Float32Array([
-        rightAspect,
-        0,
-        0,
-        0, // Scale X by page aspect
-        0,
-        1,
-        0,
-        0, // Scale Y by 1
-        0,
-        0,
-        1,
-        0, // No scale on Z
-        centerX + leftAspect + rightAspect / 2,
-        0,
-        0,
-        1, // Position
-      ]);
-
-      gl.uniformMatrix4fv(uniforms.uModelViewMatrix, false, rightPageMatrix);
-      gl.bindTexture(gl.TEXTURE_2D, this.currentTexture);
-      this.bindAndDrawPage(buffers, attributes, uniforms);
-    }
-  }
-
   private bindAndDrawPage(
     buffers: WebGLContextWrapper['buffers'],
     attributes: WebGLContextWrapper['attributes'],
@@ -561,5 +423,138 @@ export class WebGLRenderer {
 
     // Draw
     gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
+  }
+
+  // src/core/WebGLRenderer.ts
+  private createProjectionMatrix(): Float32Array {
+    const canvas = this.context.canvas;
+    const canvasAspect = canvas.width / canvas.height;
+
+    // Use the entire canvas space
+    return new Float32Array([
+      1 / canvasAspect,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      -1,
+      0,
+      0,
+      0,
+      0,
+      1,
+    ]);
+  }
+
+  private renderTwoPageSpread(currentPage: number): void {
+    const { gl, buffers, uniforms, attributes } = this.context;
+
+    const canvasAspect = gl.canvas.width / gl.canvas.height;
+
+    // Calculate optimal page size to fill available space
+    const targetAspect = A4_ASPECT;
+    const spreadAspect = 2 * targetAspect + 0.1; // 2 pages + gap
+
+    // Scale factor to maximize page size while maintaining aspect
+    const scale = Math.min(1, canvasAspect / spreadAspect) * 0.95;
+
+    const pageWidth = targetAspect * scale;
+    const pageHeight = 1.0 * scale;
+
+    // Center the spread horizontally
+    const totalSpreadWidth = 2 * pageWidth + 0.1;
+    const centerOffset = -totalSpreadWidth / 2 + pageWidth / 2;
+
+    // Left page
+    if (currentPage > 1 && this.previousTexture) {
+      const leftPageMatrix = new Float32Array([
+        pageWidth,
+        0,
+        0,
+        0,
+        0,
+        pageHeight,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        centerOffset,
+        0,
+        0,
+        1,
+      ]);
+
+      gl.uniformMatrix4fv(uniforms.uModelViewMatrix, false, leftPageMatrix);
+      gl.bindTexture(gl.TEXTURE_2D, this.previousTexture);
+      this.bindAndDrawPage(buffers, attributes, uniforms);
+    }
+
+    // Right page
+    if (this.currentTexture) {
+      const rightPageMatrix = new Float32Array([
+        pageWidth,
+        0,
+        0,
+        0,
+        0,
+        pageHeight,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        centerOffset + pageWidth + 0.1,
+        0,
+        0,
+        1,
+      ]);
+
+      gl.uniformMatrix4fv(uniforms.uModelViewMatrix, false, rightPageMatrix);
+      gl.bindTexture(gl.TEXTURE_2D, this.currentTexture);
+      this.bindAndDrawPage(buffers, attributes, uniforms);
+    }
+  }
+
+  private renderSinglePage(): void {
+    const { gl, buffers, uniforms, attributes } = this.context;
+
+    if (this.currentTexture) {
+      const canvasAspect = gl.canvas.width / gl.canvas.height;
+      const scale = Math.min(1, canvasAspect / A4_ASPECT) * 0.95;
+
+      const pageWidth = A4_ASPECT * scale;
+      const pageHeight = 1.0 * scale;
+
+      const modelViewMatrix = new Float32Array([
+        pageWidth,
+        0,
+        0,
+        0,
+        0,
+        pageHeight,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+      ]);
+
+      gl.uniformMatrix4fv(uniforms.uModelViewMatrix, false, modelViewMatrix);
+      gl.bindTexture(gl.TEXTURE_2D, this.currentTexture);
+      this.bindAndDrawPage(buffers, attributes, uniforms);
+    }
   }
 }

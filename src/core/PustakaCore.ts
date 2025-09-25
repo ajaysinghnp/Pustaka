@@ -14,6 +14,10 @@ export class PustakaCore extends EventEmitter<PustakaEvents> {
   private animationFrame: number | null = null;
   private orientation: 'landscape' | 'portrait' = 'landscape';
   private PustakaInteraction: PustakaInteraction;
+  private resizeObserver: ResizeObserver | null = null;
+  private resizeTimeout: number | null = null;
+
+  private breakPointWidth: number = 906; // Width in pixels to switch between single and double page view
 
   constructor(config: PustakaConfig) {
     super();
@@ -66,6 +70,89 @@ export class PustakaCore extends EventEmitter<PustakaEvents> {
     this.PustakaInteraction.on('cancelFlip', () => {
       this.cancelPageTurn();
     });
+
+    // Setup automatic resizing if canvas is in DOM
+    this.setupAutoResize();
+  }
+
+  private setupAutoResize(): void {
+    if (!(this.config.canvas instanceof HTMLCanvasElement)) {
+      console.warn('Auto-resize only works with HTMLCanvasElement');
+      return; // Only works with HTMLCanvasElement
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver((entries) => {
+        this.handleResize(entries[0].contentRect);
+      });
+      this.resizeObserver.observe(this.config.canvas);
+    } else {
+      // Fallback to window resize event
+      window.addEventListener('resize', this.handleWindowResize);
+    }
+  }
+
+  private handleResize(_contentRect: DOMRectReadOnly): void {
+    // Debounce resize events
+    if (this.resizeTimeout) {
+      clearTimeout(this.resizeTimeout);
+    }
+
+    this.resizeTimeout = window.setTimeout(() => {
+      const canvas = this.config.canvas as HTMLCanvasElement;
+      const container = canvas.parentElement;
+
+      if (!container) return;
+
+      // Calculate available space (account for potential toolbar)
+      const containerRect = container.getBoundingClientRect();
+      const availableWidth = containerRect.width - 20; // 10px padding on each side
+      const availableHeight = window.innerHeight - 60; // Account for toolbar/header
+
+      console.log({
+        availableWidth,
+        availableHeight,
+      });
+
+      // Maintain A4 aspect ratio
+      const A4_ASPECT = 210 / 297;
+      let width, height;
+
+      height = availableHeight - 50;
+
+      if (availableWidth > this.breakPointWidth) {
+        width = 2 * height * A4_ASPECT;
+      } else {
+        width = height * A4_ASPECT;
+      }
+
+      console.log({ width, height });
+
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+
+      this.renderer.resize(width * dpr, height * dpr);
+
+      this.emit('resized', { width, height, dpr });
+    }, 100); // 100ms debounce
+  }
+
+  private handleWindowResize = (): void => {
+    if (this.config.canvas instanceof HTMLCanvasElement) {
+      this.handleResize(this.config.canvas.getBoundingClientRect());
+    }
+  };
+
+  // Public method for manual resize control
+  public manualResize(width: number, height: number): void {
+    const canvas = this.config.canvas as HTMLCanvasElement;
+    const dpr = window.devicePixelRatio || 1;
+
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+
+    this.renderer.resize(width * dpr, height * dpr);
   }
 
   checkOrientation(): void {
@@ -214,6 +301,10 @@ export class PustakaCore extends EventEmitter<PustakaEvents> {
   }
 
   dispose(): void {
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+    }
+    window.removeEventListener('resize', this.handleWindowResize);
     this.stopRenderLoop();
     this.renderer.dispose();
     this.PustakaLoader.dispose();

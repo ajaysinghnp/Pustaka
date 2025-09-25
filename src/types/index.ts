@@ -64,4 +64,5 @@ export type PustakaEvents = {
   pageLoaded: { pageNumber: number; page: pustakaPage };
   renderComplete: { frameTime: number };
   orientationChanged: { orientation: 'landscape' | 'portrait' };
+  resized: { width: number; height: number; dpr: number };
 };
