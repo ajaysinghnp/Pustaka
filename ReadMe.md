@@ -206,10 +206,10 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## 📞 Support
 
-- 📖 [Documentation](https://github.com/your-username/pustaka/wiki)
-- 🐛 [Report Issues](https://github.com/your-username/pustaka/issues)
-- 💡 [Request Features](https://github.com/your-username/pustaka/discussions)
-- ❓ [Q&A Discussions](https://github.com/your-username/pustaka/discussions)
+- 📖 [Documentation](https://github.com/ajaysinghnp/pustaka/wiki)
+- 🐛 [Report Issues](https://github.com/ajaysinghnp/pustaka/issues)
+- 💡 [Request Features](https://github.com/ajaysinghnp/pustaka/discussions)
+- ❓ [Q&A Discussions](https://github.com/ajaysinghnp/pustaka/discussions)
 
 ---
 
