@@ -1,6 +1,7 @@
 //! Desktop shell wiring: engine + session + Slint UI.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -169,11 +170,11 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     }
 }
 
-fn open_document(ui: &MainWindow, state: &mut AppState) {
-    let Some(path) = state.dialog.pick_pdf() else {
-        return;
-    };
-
+/// Open a document at `path`.
+///
+/// Callers must not hold the `RefCell` borrow while showing a native file
+/// dialog; pick the path first, then call this.
+fn open_path(ui: &MainWindow, state: &mut AppState, path: PathBuf) {
     match state.engine.open(&DocumentSource::Path(path.clone())) {
         Ok(handle) => {
             if let Some(old) = state.handle.take() {
@@ -338,9 +339,17 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         let state = state.clone();
         let weak = weak.clone();
         move || {
-            if let Some(ui) = weak.upgrade() {
-                let mut state = state.borrow_mut();
-                open_document(&ui, &mut state);
+            let Some(ui) = weak.upgrade() else { return };
+
+            // Do not hold the RefCell borrow while the native dialog runs its
+            // nested event loop (the animation timer also needs the state).
+            let dialog = { state.borrow().dialog };
+            let Some(path) = dialog.pick_pdf() else {
+                return;
+            };
+
+            if let Ok(mut state) = state.try_borrow_mut() {
+                open_path(&ui, &mut state, path);
             }
         }
     });
@@ -350,8 +359,9 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         let weak = weak.clone();
         move || {
             if let Some(ui) = weak.upgrade() {
-                let mut state = state.borrow_mut();
-                start_flip(&ui, &mut state, true);
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    start_flip(&ui, &mut state, true);
+                }
             }
         }
     });
@@ -361,8 +371,9 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         let weak = weak.clone();
         move || {
             if let Some(ui) = weak.upgrade() {
-                let mut state = state.borrow_mut();
-                start_flip(&ui, &mut state, false);
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    start_flip(&ui, &mut state, false);
+                }
             }
         }
     });
@@ -372,8 +383,9 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         let weak = weak.clone();
         move |text| {
             if let Some(ui) = weak.upgrade() {
-                let mut state = state.borrow_mut();
-                goto_page(&ui, &mut state, text.as_str());
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    goto_page(&ui, &mut state, text.as_str());
+                }
             }
         }
     });

@@ -27,8 +27,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let timer_state = state.clone();
     timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
         if let Some(ui) = weak.upgrade() {
-            let mut state = timer_state.borrow_mut();
-            app::tick(&ui, &mut state);
+            // A native dialog or another callback may hold the state across a
+            // nested event loop; skip this tick instead of panicking.
+            if let Ok(mut state) = timer_state.try_borrow_mut() {
+                app::tick(&ui, &mut state);
+            }
         }
     });
 
