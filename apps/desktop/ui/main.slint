@@ -1,10 +1,206 @@
-import { Button, LineEdit } from "std-widgets.slint";
+// ---------------------------------------------------------------------------
+// Reusable chrome
+// ---------------------------------------------------------------------------
+
+component ToolButton inherits Rectangle {
+    in property <string> text: "";
+    in property <bool> primary: false;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 30px;
+    min-width: 30px;
+    border-radius: 6px;
+    background: !root.enabled
+        ? #ffffff05
+        : (touch.pressed
+            ? #3a4352
+            : (touch.has-hover
+                ? #2c3442
+                : (root.primary
+                    ? @linear-gradient(180deg, #3f6fa3 0%, #2f5a88 100%)
+                    : (root.active ? #2d3a4d : #232a34))));
+    border-width: 1px;
+    border-color: !root.enabled
+        ? #2a3039
+        : (root.primary ? #5d8ec2 : (touch.has-hover ? #475364 : #303845));
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+
+        Text {
+            text: root.text;
+            color: root.enabled ? (root.primary ? #ffffff : #e8ecf3) : #6b7280;
+            font-size: 12px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PageInput inherits Rectangle {
+    in-out property <string> text: "";
+    callback accepted(string);
+    callback escape();
+
+    height: 30px;
+    border-radius: 6px;
+    background: #11151b;
+    border-width: 1px;
+    border-color: input.has-focus ? #6d8fc4 : #303845;
+    clip: true;
+
+    input := TextInput {
+        x: 5px;
+        y: 0px;
+        width: parent.width - 10px;
+        height: parent.height;
+        text <=> root.text;
+        color: #e8ecf3;
+        selection-background-color: #3f5f91;
+        selection-foreground-color: #ffffff;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: 12px;
+        single-line: true;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.escape();
+                return accept;
+            }
+            reject
+        }
+        accepted => { root.accepted(input.text); }
+    }
+}
+
+component FoldRight inherits Rectangle {
+    in property <length> fold-size: 0px;
+
+    width: self.fold-size;
+    height: self.fold-size;
+
+    // Revealed sheet underneath the lifted corner.
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: @linear-gradient(135deg, #6f685d 0%, #cfc7b6 26%, #f5f0e7 100%);
+
+        MoveTo { x: 0; y: 100; }
+        LineTo { x: 100; y: 0; }
+        LineTo { x: 100; y: 100; }
+        Close { }
+    }
+
+    // Shadow cast by the folded flap.
+    Path {
+        x: 2px;
+        y: 2px;
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: #00000038;
+
+        MoveTo { x: 0; y: 100; }
+        LineTo { x: 100; y: 0; }
+        LineTo { x: 0; y: 0; }
+        Close { }
+    }
+
+    // Folded paper flap.
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: @linear-gradient(135deg, #ffffff 0%, #f6f1e7 52%, #d6cdbb 100%);
+        stroke: #ffffffb0;
+        stroke-width: 0.5px;
+
+        MoveTo { x: 0; y: 100; }
+        LineTo { x: 100; y: 0; }
+        LineTo { x: 0; y: 0; }
+        Close { }
+    }
+}
+
+component FoldLeft inherits Rectangle {
+    in property <length> fold-size: 0px;
+
+    width: self.fold-size;
+    height: self.fold-size;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: @linear-gradient(225deg, #6f685d 0%, #cfc7b6 26%, #f5f0e7 100%);
+
+        MoveTo { x: 0; y: 100; }
+        LineTo { x: 100; y: 100; }
+        LineTo { x: 0; y: 0; }
+        Close { }
+    }
+
+    Path {
+        x: 2px;
+        y: 2px;
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: #00000038;
+
+        MoveTo { x: 100; y: 0; }
+        LineTo { x: 100; y: 100; }
+        LineTo { x: 0; y: 0; }
+        Close { }
+    }
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: @linear-gradient(225deg, #ffffff 0%, #f6f1e7 52%, #d6cdbb 100%);
+        stroke: #ffffffb0;
+        stroke-width: 0.5px;
+
+        MoveTo { x: 100; y: 0; }
+        LineTo { x: 100; y: 100; }
+        LineTo { x: 0; y: 0; }
+        Close { }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Main window
+// ---------------------------------------------------------------------------
 
 export component MainWindow inherits Window {
     title: root.doc-title;
-    width: 1180px;
-    height: 820px;
-    background: #14161a;
+    preferred-width: 1180px;
+    preferred-height: 820px;
+    min-width: 780px;
+    min-height: 540px;
+    background: #0c0e12;
 
     in-out property <image> left-page;
     in-out property <image> right-page;
@@ -14,6 +210,7 @@ export component MainWindow inherits Window {
     in-out property <bool> flipping: false;
     in-out property <float> flip-progress: 0.0;
     in-out property <bool> flip-forward: true;
+    in-out property <bool> at-cover: false;
     in-out property <float> zoom: 1.0;
     in-out property <float> book-aspect: 0.7071;
     in-out property <string> page-label: "— / —";
@@ -22,6 +219,11 @@ export component MainWindow inherits Window {
     in-out property <string> page-input: "1";
     in-out property <bool> can-prev: false;
     in-out property <bool> can-next: false;
+    in-out property <bool> is-fullscreen: false;
+
+    // 0 = top, 1 = left, 2 = right, 3 = bottom, 4 = floating
+    in-out property <int> toolbar-position: 0;
+    in-out property <bool> show-dock-menu: false;
 
     callback open-clicked();
     callback prev-clicked();
@@ -31,6 +233,7 @@ export component MainWindow inherits Window {
     callback zoom-out();
     callback zoom-reset();
     callback toggle-fullscreen();
+    callback escape-pressed();
 
     forward-focus: keys;
 
@@ -38,6 +241,14 @@ export component MainWindow inherits Window {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (root.show-dock-menu) {
+                    root.show-dock-menu = false;
+                    return accept;
+                }
+                root.escape-pressed();
+                return accept;
+            }
             if (event.text == Key.RightArrow || event.text == Key.PageDown || event.text == Key.Space) {
                 root.next-clicked();
                 return accept;
@@ -74,178 +285,594 @@ export component MainWindow inherits Window {
         }
     }
 
+    property <bool> toolbar-vertical: root.toolbar-position == 1 || root.toolbar-position == 2;
+    property <bool> toolbar-floating: root.toolbar-position == 4;
+
     VerticalLayout {
-        Rectangle {
-            height: 56px;
-            background: #1d2026;
+        spacing: 0px;
 
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                padding-top: 10px;
-                padding-bottom: 10px;
-                spacing: 8px;
-                alignment: start;
-
-                Button {
-                    text: "Open PDF";
-                    clicked => { root.open-clicked(); }
-                }
-
-                Rectangle { width: 1px; background: #343943; }
-
-                Button {
-                    text: "‹";
-                    width: 40px;
-                    enabled: root.can-prev && !root.flipping;
-                    clicked => { root.prev-clicked(); }
-                }
-
-                Button {
-                    text: "›";
-                    width: 40px;
-                    enabled: root.can-next && !root.flipping;
-                    clicked => { root.next-clicked(); }
-                }
-
-                LineEdit {
-                    width: 64px;
-                    text <=> root.page-input;
-                    accepted(text) => { root.goto-page(text); }
-                }
-
-                Text {
-                    text: root.page-label;
-                    color: #c9ced8;
-                    vertical-alignment: center;
-                }
-
-                Rectangle { horizontal-stretch: 1; }
-
-                Button {
-                    text: "−";
-                    width: 40px;
-                    clicked => { root.zoom-out(); }
-                }
-
-                Text {
-                    text: "\{round(root.zoom * 100)}%";
-                    color: #c9ced8;
-                    width: 56px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-
-                Button {
-                    text: "+";
-                    width: 40px;
-                    clicked => { root.zoom-in(); }
-                }
-
-                Button {
-                    text: "Fit";
-                    clicked => { root.zoom-reset(); }
-                }
-
-                Button {
-                    text: "Fullscreen";
-                    clicked => { root.toggle-fullscreen(); }
-                }
-            }
-        }
-
-        Rectangle {
+        main-area := Rectangle {
             vertical-stretch: 1;
+            background: #0c0e12;
             clip: true;
-            background: #0f1115;
 
-            stage := Rectangle {
-                width: 100%;
-                height: 100%;
+            // ---------------------------------------------------------------
+            // Reader stage (desk + hardcover book)
+            // ---------------------------------------------------------------
+            stage-area := Rectangle {
+                x: root.toolbar-position == 1 ? 92px : 0px;
+                y: root.toolbar-position == 0 ? 54px : 0px;
+                width: parent.width - ((root.toolbar-position == 1 || root.toolbar-position == 2) ? 92px : 0px);
+                height: parent.height - ((root.toolbar-position == 0 || root.toolbar-position == 3) ? 54px : 0px);
+                property <length> bottom-reserve: root.toolbar-position == 4 ? 68px : 0px;
+                background: @linear-gradient(160deg, #1b1f27 0%, #12151b 55%, #0a0c10 100%);
+                clip: true;
+
+                // Soft pool of light behind the book.
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    background: @radial-gradient(circle, #ffffff12 0%, #ffffff00 62%);
+                }
 
                 book := Rectangle {
-                    width: max(0px, min(stage.width - 48px, (stage.height - 48px) * root.book-aspect)) * root.zoom;
-                    height: max(0px, min(stage.height - 48px, (stage.width - 48px) / root.book-aspect)) * root.zoom;
-                    x: (stage.width - self.width) / 2;
-                    y: (stage.height - self.height) / 2;
+                    width: max(0px, min(stage-area.width - 120px, (stage-area.height - stage-area.bottom-reserve - 84px) * root.book-aspect)) * root.zoom;
+                    height: max(0px, min(stage-area.height - stage-area.bottom-reserve - 84px, (stage-area.width - 120px) / root.book-aspect)) * root.zoom;
+                    x: (stage-area.width - self.width) / 2;
+                    y: (stage-area.height - stage-area.bottom-reserve - self.height) / 2;
                     background: transparent;
 
+                    // -------------------------------------------------------
+                    // Hardcover shell
+                    // -------------------------------------------------------
+                    cover := Rectangle {
+                        x: -26px;
+                        y: -18px;
+                        width: parent.width + 52px;
+                        height: parent.height + 36px;
+                        border-radius: 12px;
+                        background: @linear-gradient(145deg, #4b2b22 0%, #351d18 38%, #24120f 72%, #3b211b 100%);
+                        border-width: 1.5px;
+                        border-color: #6e4a36;
+                        drop-shadow-color: #000000c0;
+                        drop-shadow-blur: 34px;
+                        drop-shadow-offset-y: 16px;
+
+                        // Tooled gold rule.
                         Rectangle {
-                            x: 10px;
-                            y: 10px;
-                            width: 100%;
-                            height: 100%;
-                            background: #00000070;
+                            x: 7px;
+                            y: 7px;
+                            width: parent.width - 14px;
+                            height: parent.height - 14px;
                             border-radius: 8px;
+                            border-width: 1px;
+                            border-color: #c9a45c55;
+                            background: transparent;
                         }
 
+                        // Spine strip on the left edge.
                         Rectangle {
-                            clip: true;
-                            background: #ffffff;
-                            border-radius: 6px;
+                            x: 0px;
+                            y: 0px;
+                            width: 17px;
+                            height: 100%;
+                            border-top-left-radius: 11px;
+                            border-bottom-left-radius: 11px;
+                            background: @linear-gradient(90deg, #160b09 0%, #2d1813 55%, #4b2b22 100%);
+                        }
 
-                            if root.flipping : Rectangle {
-                                x: (root.flip-forward ? -root.flip-progress : root.flip-progress) * book.width;
+                        // Raised spine bands.
+                        Rectangle { x: 0px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
+                        Rectangle { x: 0px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
+                        Rectangle { x: 0px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
+                        Rectangle { x: 0px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
+                    }
+
+                    // Page block edges visible around the open pages.
+                    Rectangle {
+                        x: -10px;
+                        y: 4px;
+                        width: parent.width + 20px;
+                        height: parent.height + 6px;
+                        border-radius: 4px;
+                        background: #8b8476;
+                    }
+                    Rectangle {
+                        x: -8px;
+                        y: 2px;
+                        width: parent.width + 16px;
+                        height: parent.height + 4px;
+                        border-radius: 3px;
+                        background: #d7cfbf;
+                    }
+                    Rectangle {
+                        x: -5px;
+                        y: 1px;
+                        width: parent.width + 10px;
+                        height: parent.height + 2px;
+                        border-radius: 3px;
+                        background: #f2ecdf;
+                    }
+
+                    // -------------------------------------------------------
+                    // Pages and turning sheet
+                    // -------------------------------------------------------
+                    page := Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        border-radius: 3px;
+                        background: #0c0d10;
+                        clip: true;
+
+                        property <float> sheet-scale: root.flip-progress < 0.5
+                            ? max(0.001, 1.0 - 2.0 * root.flip-progress)
+                            : max(0.001, 2.0 * root.flip-progress - 1.0);
+                        property <length> half-width: page.width / 2;
+                        property <length> sheet-width: (root.spread ? page.width / 2 : page.width) * page.sheet-scale;
+                        property <length> front-x: root.spread
+                            ? (root.flip-forward ? page.half-width : page.half-width - page.sheet-width)
+                            : 0px;
+                        property <length> back-x: root.spread
+                            ? (root.flip-forward ? page.half-width - page.sheet-width : page.half-width)
+                            : 0px;
+                        property <image> front-image: root.spread && root.flip-forward
+                            ? root.old-right-page
+                            : root.old-left-page;
+                        property <image> back-image: root.spread
+                            ? (root.flip-forward ? root.left-page : root.right-page)
+                            : root.left-page;
+                        property <bool> front-on-left: root.spread && !root.flip-forward;
+                        property <bool> back-on-left: root.spread && root.flip-forward;
+                        property <length> corner-reach: min(160px, max(82px, page.width * 0.2));
+                        property <length> corner-reach-height: min(180px, max(90px, page.height * 0.18));
+                        property <length> corner-size: min(42px, max(22px, min(page.width, page.height) * 0.05));
+                        property <float> next-fold: next-corner.has-hover && root.can-next && !root.flipping ? 1.0 : 0.0;
+                        property <float> prev-fold: prev-corner.has-hover && root.can-prev && !root.flipping ? 1.0 : 0.0;
+
+                        animate next-fold { duration: 150ms; easing: ease-out; }
+                        animate prev-fold { duration: 150ms; easing: ease-out; }
+
+                        // Static pages under the turning sheet.
+                        left-base := Image {
+                            x: 0px;
+                            y: 0px;
+                            width: root.spread ? page.half-width : page.width;
+                            height: page.height;
+                            source: root.flipping && root.spread && root.flip-forward
+                                ? root.old-left-page
+                                : root.left-page;
+                            image-fit: fill;
+                        }
+
+                        right-base := Image {
+                            x: page.half-width;
+                            y: 0px;
+                            width: page.half-width;
+                            height: page.height;
+                            source: root.flipping && root.spread && !root.flip-forward
+                                ? root.old-right-page
+                                : root.right-page;
+                            image-fit: fill;
+                            visible: root.spread;
+                        }
+
+                        // Gutter shading between the two pages.
+                        if root.spread : Rectangle {
+                            x: page.half-width - 16px;
+                            y: 0px;
+                            width: 32px;
+                            height: 100%;
+                            background: @linear-gradient(90deg, #00000000 0%, #00000042 50%, #00000000 100%);
+                        }
+
+                        // Shadow cast on the revealed page while the sheet lifts.
+                        if root.flipping && root.spread && root.flip-forward : Rectangle {
+                            x: page.half-width;
+                            y: 0px;
+                            width: page.half-width * 0.38;
+                            height: 100%;
+                            opacity: (1.0 - page.sheet-scale) * 0.6;
+                            background: @linear-gradient(90deg, #00000070 0%, #00000000 100%);
+                        }
+                        if root.flipping && root.spread && !root.flip-forward : Rectangle {
+                            x: page.half-width - page.half-width * 0.38;
+                            y: 0px;
+                            width: page.half-width * 0.38;
+                            height: 100%;
+                            opacity: (1.0 - page.sheet-scale) * 0.6;
+                            background: @linear-gradient(90deg, #00000000 0%, #00000070 100%);
+                        }
+                        if root.flipping && !root.spread : Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: page.width * 0.32;
+                            height: 100%;
+                            opacity: (1.0 - page.sheet-scale) * 0.6;
+                            background: @linear-gradient(90deg, #00000070 0%, #00000000 100%);
+                        }
+
+                        // Front face of the turning sheet.
+                        if root.flipping && root.flip-progress < 0.5 : Rectangle {
+                            x: page.front-x;
+                            y: 0px;
+                            width: page.sheet-width;
+                            height: page.height;
+                            clip: true;
+
+                            Image {
+                                x: 0px;
+                                y: 0px;
                                 width: 100%;
                                 height: 100%;
-
-                                HorizontalLayout {
-                                    spacing: 0px;
-
-                                    Image {
-                                        source: root.old-left-page;
-                                        horizontal-stretch: 1;
-                                        image-fit: fill;
-                                    }
-
-                                    Image {
-                                        source: root.old-right-page;
-                                        horizontal-stretch: 1;
-                                        image-fit: fill;
-                                        visible: root.spread;
-                                    }
-                                }
+                                source: page.front-image;
+                                image-fit: fill;
                             }
 
                             Rectangle {
-                                x: root.flipping
-                                    ? (root.flip-forward ? (1 - root.flip-progress) : -(1 - root.flip-progress)) * book.width
-                                    : 0px;
+                                x: 0px;
+                                y: 0px;
                                 width: 100%;
                                 height: 100%;
-
-                                HorizontalLayout {
-                                    spacing: 0px;
-
-                                    Image {
-                                        source: root.left-page;
-                                        horizontal-stretch: 1;
-                                        image-fit: fill;
-                                    }
-
-                                    Image {
-                                        source: root.right-page;
-                                        horizontal-stretch: 1;
-                                        image-fit: fill;
-                                        visible: root.spread;
-                                    }
-                                }
+                                opacity: 0.08 + (1.0 - page.sheet-scale) * 0.55;
+                                background: page.front-on-left
+                                    ? @linear-gradient(90deg, #ffffff18 0%, #00000012 62%, #00000070 100%)
+                                    : @linear-gradient(90deg, #00000070 0%, #00000012 38%, #ffffff18 100%);
                             }
+                        }
 
-                            if root.spread : Rectangle {
-                                x: parent.width / 2 - 1px;
-                                width: 2px;
+                        // Back face of the turning sheet.
+                        if root.flipping && root.flip-progress >= 0.5 : Rectangle {
+                            x: page.back-x;
+                            y: 0px;
+                            width: page.sheet-width;
+                            height: page.height;
+                            clip: true;
+
+                            Image {
+                                x: 0px;
+                                y: 0px;
+                                width: 100%;
                                 height: 100%;
-                                background: #00000018;
+                                source: page.back-image;
+                                image-fit: fill;
                             }
+
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: 100%;
+                                height: 100%;
+                                opacity: 0.08 + (1.0 - page.sheet-scale) * 0.55;
+                                background: page.back-on-left
+                                    ? @linear-gradient(90deg, #ffffff18 0%, #00000012 62%, #00000070 100%)
+                                    : @linear-gradient(90deg, #00000070 0%, #00000012 38%, #ffffff18 100%);
+                            }
+                        }
+
+                        // Hardcover treatment for the first page.
+                        if root.at-cover && !root.flipping : Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: root.spread ? page.half-width : page.width;
+                            height: 100%;
+
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: 24px;
+                                height: 100%;
+                                background: @linear-gradient(90deg, #00000060 0%, #00000000 100%);
+                            }
+
+                            Rectangle {
+                                x: 9px;
+                                y: 9px;
+                                width: parent.width - 18px;
+                                height: parent.height - 18px;
+                                border-radius: 3px;
+                                border-width: 1.5px;
+                                border-color: #c9a45c66;
+                                background: transparent;
+                            }
+
+                            Rectangle {
+                                x: 15px;
+                                y: 15px;
+                                width: parent.width - 30px;
+                                height: parent.height - 30px;
+                                border-radius: 2px;
+                                border-width: 0.5px;
+                                border-color: #c9a45c33;
+                                background: transparent;
+                            }
+
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: 100%;
+                                height: 100%;
+                                background: @linear-gradient(120deg, #ffffff10 0%, #ffffff00 45%, #00000028 100%);
+                            }
+                        }
+
+                        // ---------------------------------------------------
+                        // Corner fold hover targets
+                        // ---------------------------------------------------
+                        if root.can-next && !root.flipping && page.next-fold > 0.01 : FoldRight {
+                            x: page.width - self.width;
+                            y: page.height - self.height;
+                            fold-size: page.corner-size * page.next-fold;
+                        }
+
+                        if root.can-prev && !root.flipping && page.prev-fold > 0.01 : FoldLeft {
+                            x: 0px;
+                            y: page.height - self.height;
+                            fold-size: page.corner-size * page.prev-fold;
+                        }
+
+                        next-corner := TouchArea {
+                            x: page.width - page.corner-reach;
+                            y: page.height - page.corner-reach-height;
+                            width: page.corner-reach;
+                            height: page.corner-reach-height;
+                            enabled: root.can-next && !root.flipping;
+                            mouse-cursor: root.can-next && !root.flipping ? pointer : default;
+                            clicked => { root.next-clicked(); }
+                        }
+
+                        prev-corner := TouchArea {
+                            x: 0px;
+                            y: page.height - page.corner-reach-height;
+                            width: page.corner-reach;
+                            height: page.corner-reach-height;
+                            enabled: root.can-prev && !root.flipping;
+                            mouse-cursor: root.can-prev && !root.flipping ? pointer : default;
+                            clicked => { root.prev-clicked(); }
                         }
                     }
                 }
             }
 
+            // ---------------------------------------------------------------
+            // Toolbar (dockable or floating)
+            // ---------------------------------------------------------------
+            toolbar := Rectangle {
+                property <bool> vertical: root.toolbar-vertical;
+                property <bool> floating: root.toolbar-floating;
+
+                x: root.toolbar-position == 2
+                    ? parent.width - self.width
+                    : (self.floating ? (parent.width - self.width) / 2 : 0px);
+                y: root.toolbar-position == 3
+                    ? parent.height - self.height
+                    : (self.floating ? parent.height - self.height - 18px : 0px);
+                width: self.vertical
+                    ? 92px
+                    : (self.floating ? min(parent.width - 32px, 720px) : parent.width);
+                height: self.vertical ? parent.height : (self.floating ? 50px : 54px);
+                border-radius: self.floating ? 11px : 0px;
+                background: self.floating
+                    ? @linear-gradient(180deg, #1e242df2 0%, #161a21f2 100%)
+                    : @linear-gradient(180deg, #1c2028 0%, #161a21 100%);
+                border-width: 1px;
+                border-color: self.floating ? #3a4350 : #2b323d;
+                drop-shadow-color: self.floating ? #000000b0 : transparent;
+                drop-shadow-blur: self.floating ? 24px : 0px;
+                drop-shadow-offset-y: self.floating ? 8px : 0px;
+
+                FlexboxLayout {
+                    padding-left: toolbar.floating ? 8px : 10px;
+                    padding-right: toolbar.floating ? 8px : 10px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 6px;
+                    flex-direction: toolbar.vertical ? column : row;
+                    flex-wrap: no-wrap;
+                    alignment: start;
+                    cross-axis-alignment: center;
+
+                    ToolButton {
+                        text: toolbar.vertical ? "Open" : "Open PDF";
+                        primary: true;
+                        width: toolbar.vertical ? 70px : 84px;
+                        clicked => { root.open-clicked(); }
+                    }
+
+                    Rectangle {
+                        width: toolbar.vertical ? 40px : 1px;
+                        height: toolbar.vertical ? 1px : 22px;
+                        background: #343b47;
+                    }
+
+                    ToolButton {
+                        text: "‹";
+                        width: toolbar.vertical ? 70px : 34px;
+                        enabled: root.can-prev && !root.flipping;
+                        clicked => { root.prev-clicked(); }
+                    }
+
+                    ToolButton {
+                        text: "›";
+                        width: toolbar.vertical ? 70px : 34px;
+                        enabled: root.can-next && !root.flipping;
+                        clicked => { root.next-clicked(); }
+                    }
+
+                    PageInput {
+                        width: toolbar.vertical ? 70px : 52px;
+                        text <=> root.page-input;
+                        accepted(text) => {
+                            root.goto-page(text);
+                            keys.focus();
+                        }
+                        escape => {
+                            if (root.show-dock-menu) {
+                                root.show-dock-menu = false;
+                            } else {
+                                root.escape-pressed();
+                            }
+                            keys.focus();
+                        }
+                    }
+
+                    Text {
+                        text: root.page-label;
+                        width: 70px;
+                        color: #aab3c0;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        background: transparent;
+                    }
+
+                    ToolButton {
+                        text: "−";
+                        width: toolbar.vertical ? 70px : 34px;
+                        clicked => { root.zoom-out(); }
+                    }
+
+                    Text {
+                        text: "\{round(root.zoom * 100)}%";
+                        width: toolbar.vertical ? 70px : 48px;
+                        color: #aab3c0;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    ToolButton {
+                        text: "+";
+                        width: toolbar.vertical ? 70px : 34px;
+                        clicked => { root.zoom-in(); }
+                    }
+
+                    ToolButton {
+                        text: "Fit";
+                        width: toolbar.vertical ? 70px : 40px;
+                        clicked => { root.zoom-reset(); }
+                    }
+
+                    ToolButton {
+                        text: root.is-fullscreen
+                            ? (toolbar.vertical ? "Exit" : "Exit Fullscreen")
+                            : (toolbar.vertical ? "Full" : "Fullscreen");
+                        width: toolbar.vertical ? 70px : 82px;
+                        clicked => { root.toggle-fullscreen(); }
+                    }
+
+                    ToolButton {
+                        text: "Dock";
+                        width: toolbar.vertical ? 70px : 58px;
+                        active: root.show-dock-menu;
+                        clicked => { root.show-dock-menu = !root.show-dock-menu; }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // Toolbar position picker
+            // ---------------------------------------------------------------
+            if root.show-dock-menu : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                background: #00000070;
+
+                TouchArea {
+                    clicked => { root.show-dock-menu = false; }
+                }
+
+                Rectangle {
+                    width: min(340px, parent.width - 40px);
+                    height: 196px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 12px;
+                    background: #1b2028f5;
+                    border-width: 1px;
+                    border-color: #3a4350;
+                    drop-shadow-color: #000000b0;
+                    drop-shadow-blur: 28px;
+                    drop-shadow-offset-y: 10px;
+
+                    // Absorb clicks on the card so the backdrop doesn't close it.
+                    TouchArea { }
+
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+
+                        Text {
+                            text: "Toolbar position";
+                            color: #e8ecf3;
+                            font-size: 15px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Choose where the reader controls sit.";
+                            color: #8f97a5;
+                            font-size: 12px;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            ToolButton {
+                                text: "Top";
+                                width: 66px;
+                                active: root.toolbar-position == 0;
+                                clicked => { root.toolbar-position = 0; root.show-dock-menu = false; keys.focus(); }
+                            }
+                            ToolButton {
+                                text: "Left";
+                                width: 66px;
+                                active: root.toolbar-position == 1;
+                                clicked => { root.toolbar-position = 1; root.show-dock-menu = false; keys.focus(); }
+                            }
+                            ToolButton {
+                                text: "Right";
+                                width: 66px;
+                                active: root.toolbar-position == 2;
+                                clicked => { root.toolbar-position = 2; root.show-dock-menu = false; keys.focus(); }
+                            }
+                            ToolButton {
+                                text: "Bottom";
+                                width: 66px;
+                                active: root.toolbar-position == 3;
+                                clicked => { root.toolbar-position = 3; root.show-dock-menu = false; keys.focus(); }
+                            }
+                        }
+
+                        ToolButton {
+                            text: "Floating";
+                            height: 32px;
+                            active: root.toolbar-position == 4;
+                            clicked => { root.toolbar-position = 4; root.show-dock-menu = false; keys.focus(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // Status bar
+        // -------------------------------------------------------------------
         Rectangle {
-            height: 30px;
-            background: #1d2026;
+            height: 26px;
+            background: #0b0d11;
+            border-width: 1px;
+            border-color: #1e232c;
 
             HorizontalLayout {
                 padding-left: 12px;
@@ -255,7 +882,8 @@ export component MainWindow inherits Window {
 
                 Text {
                     text: root.status-text;
-                    color: #8f97a5;
+                    color: #7d8695;
+                    font-size: 11px;
                     vertical-alignment: center;
                     overflow: elide;
                     horizontal-stretch: 1;
@@ -263,7 +891,8 @@ export component MainWindow inherits Window {
 
                 Text {
                     text: root.doc-title;
-                    color: #6d7585;
+                    color: #5d6675;
+                    font-size: 11px;
                     vertical-alignment: center;
                 }
             }

@@ -21,13 +21,18 @@
 - [x] Next/previous/jump-to-page navigation.
 - [x] Single-page and two-page spread modes.
 - [ ] Zoom in/out/fit width/fit page. (In/out/reset work; FitWidth explicit mode pending.)
-- [x] Resize-responsive layout.
-- [x] Fullscreen mode.
+- [x] Resize-responsive layout. (Uses preferred window size so the OS can
+  resize/maximize; layout adapts to single/spread and toolbar position.)
+- [x] Fullscreen mode. (Toolbar label reflects state; `Esc` exits fullscreen.)
 - [x] Keyboard shortcuts.
 
 ### Milestone 3 — Flipbook UX
-- [ ] Page-flip animation (forward/backward). (Slide placeholder exists; curl/3D pending.)
-- [ ] Click/drag page-turn interaction.
+- [x] Hardcover book presentation (board, spine, page-stack edges, cover frame).
+- [x] Page-flip animation (forward/backward spine-axis turn with shading; curl
+  mesh and drag polish pending).
+- [x] Corner page-turn interaction (bottom-corner hover dog-ear + click; drag
+  pending).
+- [x] Dockable toolbar (top/left/right/bottom/floating picker).
 - [x] Page cache for instant revisits (adjacent-page prefetch pending).
 - [ ] Thumbnail strip/panel.
 - [ ] TOC/outline panel (outline data already exposed by core).

@@ -37,10 +37,16 @@ feature in `pdfium-render = "=0.9.7"`.
 - **Open PDF** via native dialog; real local PDFs load through PDFium.
 - Metadata title/author and page count; encrypted PDFs report a password error.
 - Single-page / two-page spread auto layout (breakpoint 906 logical px).
-- Page-turn slide animation (DearFlip-style curl is a later milestone).
+- Hardcover book shell with page-stack edges and a framed cover treatment on
+  the first page.
+- Paper-turn flip animation (spine-axis turn with shading) triggered by toolbar
+  buttons, keyboard, or clicking the bottom corners of the page area.
+- Hovering the bottom-right/left corner shows a dog-ear fold trigger.
 - Navigation: next, previous, go-to-page input, Home/End, arrow keys,
-  PageUp/PageDown, Space.
-- Zoom in/out/reset (50%–300%), fullscreen (`F` / `F11`), window resize.
+  PageUp/PageDown, Space, `F`/`F11` fullscreen, `Esc` exits fullscreen or
+  closes the dock picker.
+- Dockable toolbar: top, left, right, bottom, or floating (via the Dock picker).
+- Zoom in/out/reset (50%–300%), fullscreen, resizable window with maximize.
 - Per-page bitmap cache (LRU, bounded by page count and byte budget) so page
   turns and resizes do not re-render pages or re-copy buffers.
 
@@ -54,6 +60,7 @@ feature in `pdfium-render = "=0.9.7"`.
 
 1. Add background prefetch for adjacent pages and loading indicators.
 2. Add TOC panel (backend already exposes outlines) and thumbnail strip.
-3. Replace slide transition with a curl/3D page-flip rendering.
-4. Improve toolbar/tooltips and fit-width/fit-page zoom modes.
-5. Bundle libpdfium and package installers for Windows/macOS/Linux.
+3. Refine the page turn with a curl/3D mesh and add drag-to-turn.
+4. Add page-flip sound (toggle).
+5. Improve toolbar/tooltips and fit-width/fit-page zoom modes.
+6. Bundle libpdfium and package installers for Windows/macOS/Linux.

@@ -20,7 +20,7 @@ use crate::MainWindow;
 const PAGE_RENDER_LONG_EDGE: f32 = 1400.0;
 const PAGE_CACHE_MAX_PAGES: usize = 24;
 const PAGE_CACHE_MAX_BYTES: usize = 160 * 1024 * 1024;
-const FLIP_DURATION: Duration = Duration::from_millis(280);
+const FLIP_DURATION: Duration = Duration::from_millis(420);
 const MIN_ZOOM: f32 = 0.5;
 const MAX_ZOOM: f32 = 3.0;
 
@@ -42,6 +42,7 @@ pub struct AppState {
     title: String,
     status: String,
     last_viewport: Viewport,
+    last_fullscreen: bool,
 }
 
 struct FlipState {
@@ -144,6 +145,7 @@ impl AppState {
             title,
             status,
             last_viewport: default_viewport(),
+            last_fullscreen: false,
         }
     }
 
@@ -267,6 +269,7 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     ui.set_doc_title(state.title.clone().into());
     ui.set_status_text(state.status.clone().into());
     ui.set_flipping(state.flip.is_some());
+    ui.set_at_cover(reader.current_page == 0 && state.flip.is_none());
     if let Some(flip) = &state.flip {
         ui.set_flip_forward(flip.forward);
     }
@@ -405,11 +408,29 @@ fn zoom_by(ui: &MainWindow, factor: f32) {
 
 fn toggle_fullscreen(ui: &MainWindow) {
     let window = ui.window();
-    window.set_fullscreen(!window.is_fullscreen());
+    let target = !window.is_fullscreen();
+    window.set_fullscreen(target);
+    ui.set_is_fullscreen(target);
+}
+
+fn exit_fullscreen(ui: &MainWindow) {
+    let window = ui.window();
+    window.set_fullscreen(false);
+    ui.set_is_fullscreen(false);
+}
+
+fn ease_in_out(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Called from the shared timer: advances flips and tracks viewport changes.
 pub fn tick(ui: &MainWindow, state: &mut AppState) {
+    let fullscreen = ui.window().is_fullscreen();
+    if fullscreen != state.last_fullscreen {
+        state.last_fullscreen = fullscreen;
+        ui.set_is_fullscreen(fullscreen);
+    }
+
     let viewport = viewport_from(ui);
     if (viewport.width_px - state.last_viewport.width_px).abs() > 1.0
         || (viewport.height_px - state.last_viewport.height_px).abs() > 1.0
@@ -427,12 +448,12 @@ pub fn tick(ui: &MainWindow, state: &mut AppState) {
         return;
     };
 
-    let progress =
-        (flip.started.elapsed().as_secs_f32() / FLIP_DURATION.as_secs_f32()).clamp(0.0, 1.0);
-    ui.set_flip_progress(progress);
+    let raw = (flip.started.elapsed().as_secs_f32() / FLIP_DURATION.as_secs_f32()).clamp(0.0, 1.0);
+    ui.set_flip_progress(ease_in_out(raw));
 
-    if progress >= 1.0 {
+    if raw >= 1.0 {
         let target = flip.target_page;
+        ui.set_flip_progress(1.0);
         state.flip = None;
         ui.set_flipping(false);
 
@@ -534,6 +555,15 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move || {
             if let Some(ui) = weak.upgrade() {
                 toggle_fullscreen(&ui);
+            }
+        }
+    });
+
+    ui.on_escape_pressed({
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                exit_fullscreen(&ui);
             }
         }
     });
