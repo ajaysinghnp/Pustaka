@@ -1,0 +1,270 @@
+import { Button, LineEdit } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: root.doc-title;
+    width: 1180px;
+    height: 820px;
+    background: #14161a;
+
+    in-out property <image> left-page;
+    in-out property <image> right-page;
+    in-out property <image> old-left-page;
+    in-out property <image> old-right-page;
+    in-out property <bool> spread: false;
+    in-out property <bool> flipping: false;
+    in-out property <float> flip-progress: 0.0;
+    in-out property <bool> flip-forward: true;
+    in-out property <float> zoom: 1.0;
+    in-out property <float> book-aspect: 0.7071;
+    in-out property <string> page-label: "— / —";
+    in-out property <string> doc-title: "Pustaka";
+    in-out property <string> status-text: "";
+    in-out property <string> page-input: "1";
+    in-out property <bool> can-prev: false;
+    in-out property <bool> can-next: false;
+
+    callback open-clicked();
+    callback prev-clicked();
+    callback next-clicked();
+    callback goto-page(string);
+    callback zoom-in();
+    callback zoom-out();
+    callback zoom-reset();
+    callback toggle-fullscreen();
+
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow || event.text == Key.PageDown || event.text == Key.Space) {
+                root.next-clicked();
+                return accept;
+            }
+            if (event.text == Key.LeftArrow || event.text == Key.PageUp) {
+                root.prev-clicked();
+                return accept;
+            }
+            if (event.text == Key.Home) {
+                root.goto-page("1");
+                return accept;
+            }
+            if (event.text == Key.End) {
+                root.goto-page("-1");
+                return accept;
+            }
+            if (event.text == "+" || event.text == "=") {
+                root.zoom-in();
+                return accept;
+            }
+            if (event.text == "-") {
+                root.zoom-out();
+                return accept;
+            }
+            if (event.text == "0") {
+                root.zoom-reset();
+                return accept;
+            }
+            if (event.text == Key.F11 || event.text == "f") {
+                root.toggle-fullscreen();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        Rectangle {
+            height: 56px;
+            background: #1d2026;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 8px;
+                alignment: start;
+
+                Button {
+                    text: "Open PDF";
+                    clicked => { root.open-clicked(); }
+                }
+
+                Rectangle { width: 1px; background: #343943; }
+
+                Button {
+                    text: "‹";
+                    width: 40px;
+                    enabled: root.can-prev && !root.flipping;
+                    clicked => { root.prev-clicked(); }
+                }
+
+                Button {
+                    text: "›";
+                    width: 40px;
+                    enabled: root.can-next && !root.flipping;
+                    clicked => { root.next-clicked(); }
+                }
+
+                LineEdit {
+                    width: 64px;
+                    text <=> root.page-input;
+                    accepted(text) => { root.goto-page(text); }
+                }
+
+                Text {
+                    text: root.page-label;
+                    color: #c9ced8;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                Button {
+                    text: "−";
+                    width: 40px;
+                    clicked => { root.zoom-out(); }
+                }
+
+                Text {
+                    text: "\{round(root.zoom * 100)}%";
+                    color: #c9ced8;
+                    width: 56px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                Button {
+                    text: "+";
+                    width: 40px;
+                    clicked => { root.zoom-in(); }
+                }
+
+                Button {
+                    text: "Fit";
+                    clicked => { root.zoom-reset(); }
+                }
+
+                Button {
+                    text: "Fullscreen";
+                    clicked => { root.toggle-fullscreen(); }
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            background: #0f1115;
+
+            stage := Rectangle {
+                width: 100%;
+                height: 100%;
+
+                book := Rectangle {
+                    width: max(0px, min(stage.width - 48px, (stage.height - 48px) * root.book-aspect)) * root.zoom;
+                    height: max(0px, min(stage.height - 48px, (stage.width - 48px) / root.book-aspect)) * root.zoom;
+                    x: (stage.width - self.width) / 2;
+                    y: (stage.height - self.height) / 2;
+                    background: transparent;
+
+                        Rectangle {
+                            x: 10px;
+                            y: 10px;
+                            width: 100%;
+                            height: 100%;
+                            background: #00000070;
+                            border-radius: 8px;
+                        }
+
+                        Rectangle {
+                            clip: true;
+                            background: #ffffff;
+                            border-radius: 6px;
+
+                            if root.flipping : Rectangle {
+                                x: (root.flip-forward ? -root.flip-progress : root.flip-progress) * book.width;
+                                width: 100%;
+                                height: 100%;
+
+                                HorizontalLayout {
+                                    spacing: 0px;
+
+                                    Image {
+                                        source: root.old-left-page;
+                                        horizontal-stretch: 1;
+                                        image-fit: fill;
+                                    }
+
+                                    Image {
+                                        source: root.old-right-page;
+                                        horizontal-stretch: 1;
+                                        image-fit: fill;
+                                        visible: root.spread;
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                x: root.flipping
+                                    ? (root.flip-forward ? (1 - root.flip-progress) : -(1 - root.flip-progress)) * book.width
+                                    : 0px;
+                                width: 100%;
+                                height: 100%;
+
+                                HorizontalLayout {
+                                    spacing: 0px;
+
+                                    Image {
+                                        source: root.left-page;
+                                        horizontal-stretch: 1;
+                                        image-fit: fill;
+                                    }
+
+                                    Image {
+                                        source: root.right-page;
+                                        horizontal-stretch: 1;
+                                        image-fit: fill;
+                                        visible: root.spread;
+                                    }
+                                }
+                            }
+
+                            if root.spread : Rectangle {
+                                x: parent.width / 2 - 1px;
+                                width: 2px;
+                                height: 100%;
+                                background: #00000018;
+                            }
+                        }
+                    }
+                }
+            }
+
+        Rectangle {
+            height: 30px;
+            background: #1d2026;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: root.status-text;
+                    color: #8f97a5;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+                Text {
+                    text: root.doc-title;
+                    color: #6d7585;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

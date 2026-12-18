@@ -1,0 +1,88 @@
+# Decisions (ADR log)
+
+Status values: `proposed`, `accepted`, `superseded`.
+
+## D-001 — Desktop stack (Phase 1)
+
+- **Status:** accepted
+- **Date:** 2026-12-18
+- **Context:** We need a native-feeling, installable desktop app for Windows/macOS/Linux from the same codebase. Electron was considered earlier but is not preferred. The app must render PDFs and provide a smooth flipbook reading UX.
+- **Decision:** Use **Rust** for the portable core + **Slint** for the desktop UI shell.
+  - Core: Rust library crate (`core/`) exposing a stable API.
+  - PDF engine: PDFium (or another engine behind a trait) for rendering/parsing.
+  - Desktop shell: Slint app (`apps/desktop/`) calling core directly.
+  - Platform adapters: Rust modules (`platform/desktop/`) for dialogs, persistence, OS integration.
+- **Why:**
+  - Native compiled binaries, no Electron/webview runtime.
+  - One language for core + desktop shell reduces glue.
+  - Cross-platform desktop support (Win/macOS/Linux).
+  - Core can later be exposed via C FFI (mobile) and WASM (web).
+- **Alternatives considered:**
+  - **Electron** — rejected (not native-first; heavy runtime).
+  - **Tauri** — better than Electron but still webview-centric; rejected for "more native" goal.
+  - **Qt/QML (C++/Python)** — strong option, but heavier licensing/tooling complexity; fallback if Slint blocks.
+  - **Flutter desktop** — viable cross-platform UI, but Dart/native-PDF integration adds bridge complexity; fallback.
+  - **.NET MAUI/Avalonia** — possible, but cross-platform/Linux/mobile story and tooling fit less certain.
+- **Consequences / validation tasks:**
+  - Validate PDFium build/licensing/bundling per OS before first release.
+  - Validate Slint for custom page-flip animation (image/canvas composition or custom render path). If limiting, keep core unchanged and swap shell.
+  - Pin minimum supported OS versions during scaffolding.
+
+## D-002 — Core boundary and API strategy
+
+- **Status:** accepted
+- **Date:** 2026-12-18
+- **Context:** The project must support desktop now, mobile and web later. A monolith will be hard to maintain. The user requested dedicated cores/interfaces per target.
+- **Decision:** Build **one portable core implementation** behind a **stable core contract**; create **per-target bindings/adapters** (not separate divergent core implementations by default).
+  - `core/contracts/` defines the logical API and data types.
+  - `core/engine/` implements the contract in portable Rust.
+  - `platform/*` implements OS services.
+  - Bindings expose the same contract per target: native Rust API (desktop), C FFI/JNI/Swift (mobile later), WASM (web later).
+- **Why:**
+  - One core avoids behavior drift and duplicate PDF bugs.
+  - Contract/bindings still give each target a clean, dedicated interface.
+  - Platform-specific code stays in adapters/shells, not in PDF logic.
+- **Alternatives considered:**
+  - **Separate core per target (default)** — rejected as default (high drift/maintenance cost). Allowed only for a hard platform constraint, behind the same contract and conformance tests.
+  - **Shared everything including UI** — rejected (creates monolith; platform UX differs).
+- **Consequences:**
+  - Contract tests become critical.
+  - Core must not leak platform/UI types.
+  - FFI/WASM packaging is deferred until Phase 2/3.
+
+## D-003 — Rendering and page-flip approach
+
+- **Status:** accepted
+- **Date:** 2026-12-18
+- **Context:** The reference experience requires realistic page flipping. PDF rendering is expensive; animation must stay smooth.
+- **Decision:** **Render PDF pages to images/bitmaps in core (or core-managed engine), animate page turns in the UI layer using pre-rendered images.**
+  - Core provides page bitmaps at requested scale/quality.
+  - Shell caches current/neighbor pages.
+  - Flip animation interpolates transforms/curl over page images; no PDF re-render per animation frame.
+- **Why:**
+  - Separates expensive rendering from 60fps animation.
+  - Works across GPU/software backends.
+  - Keeps PDF engine concerns out of UI animation code.
+- **Alternatives considered:**
+  - **Re-render during animation** — rejected (too expensive/janky).
+  - **Full 3D engine/WebGL everywhere** — overkill for desktop MVP; may be used later for web.
+- **Consequences:**
+  - Need cache limits and prefetch strategy.
+  - Need to define image buffer format in contract.
+
+## D-004 — Scope for Phase 1 MVP
+
+- **Status:** accepted
+- **Date:** 2026-12-18
+- **Context:** The full DearFlip-like feature set is broad. We need a shippable desktop baseline.
+- **Decision:** Phase 1 MVP includes: open local PDF, single/spread view, page flip animation, next/prev/jump navigation, thumbnails, TOC (if present), zoom/fit, fullscreen, resize, keyboard/mouse controls, basic metadata/status. Defer search, annotations, cloud, print polish, and advanced effects to Phase 1.x/2 unless trivial.
+- **Why:** Delivers the core reading experience quickly while validating architecture.
+- **Consequences:** Requirements doc marks MVP vs later items clearly.
+
+## D-005 — Licensing and distribution
+
+- **Status:** proposed
+- **Date:** 2026-12-18
+- **Context:** Project is intended as open-source; dependencies must be compatible.
+- **Decision (proposed):** Use permissive-license dependencies where possible (MIT/Apache-2.0/BSD). Confirm PDFium/Slint licensing before coding. Choose project license before first public release.
+- **Consequences:** Dependency review is required during setup.

@@ -1,0 +1,22 @@
+[package]
+name = "pustaka-desktop"
+description = "Pustaka desktop reader shell (Slint)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+pustaka-contract = { workspace = true }
+pustaka-engine = { workspace = true }
+pustaka-platform-desktop = { workspace = true }
+slint = { version = "=1.18.1", default-features = false, features = [
+    "std",
+    "backend-winit",
+    "renderer-software",
+    "compat-1-2",
+] }
+
+[build-dependencies]
+slint-build = "=1.18.1"

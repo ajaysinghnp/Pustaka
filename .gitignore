@@ -1,0 +1,21 @@
+# Rust
+/target/
+**/target/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp
+
+# Local PDFs (keep small fixtures explicit)
+*.pdf
+!shared/fixtures/**/*.pdf
+!examples/**/*.pdf
+
+# Local env
+.env
+.env.local

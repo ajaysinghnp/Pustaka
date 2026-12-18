@@ -1,0 +1,12 @@
+[package]
+name = "pustaka-platform-desktop"
+description = "Desktop OS adapters for Pustaka (file dialogs, app paths, recent files)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+pustaka-contract = { workspace = true }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }

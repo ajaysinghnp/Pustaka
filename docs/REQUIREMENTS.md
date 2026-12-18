@@ -1,0 +1,128 @@
+# Pustaka Requirements
+
+## 1. Vision
+
+Build a native, installable PDF flipbook reader that feels like reading a real book on a computer/device. The UX reference is a DearFlip-style flipbook experience (embedded demo as visual/interaction benchmark), but the product is a **native app**, not a web embed.
+
+## 2. Goals
+
+- Deliver a complete, comfortable PDF reading experience with realistic page-flip interaction.
+- Run cross-platform with a shared core and platform-specific shells.
+- Keep architecture modular so desktop/mobile/web targets do not become a monolith.
+- Phase 1: ship a high-quality desktop app for Windows, macOS, and Linux.
+
+## 3. Non-goals (for Phase 1)
+
+- No Electron/Tauri-style webview desktop shell as the primary implementation.
+- No PDF editing/annotation authoring suite (basic annotations may be a later phase).
+- No cloud account/sync requirement.
+- No DRM system.
+- No mobile/web shipping in Phase 1 (only contract readiness).
+
+## 4. Target platforms
+
+| Phase | Target | Status |
+|---|---|---|
+| Phase 1 | Desktop: Windows, macOS, Linux | Active |
+| Phase 2 | Mobile: Android, iOS | Planned |
+| Phase 3 | Web (WASM-compatible core + web renderer) | Planned |
+
+## 5. Reference experience (DearFlip-like)
+
+The app should support the core reading experience users expect from a flipbook viewer:
+
+- Open a PDF and view it as a book.
+- Realistic page turning animation (forward/backward).
+- Single-page and two-page spread modes (auto by viewport/orientation; user override).
+- Page navigation controls (next/prev, page number, jump to page, first/last).
+- Zoom in/out, fit width, fit page, pinch/scroll zoom (where supported).
+- Thumbnail/page preview navigation.
+- Table of contents / outline navigation (when PDF provides it).
+- Fullscreen reading mode.
+- Keyboard shortcuts for desktop.
+- Mouse drag/click page turn; touch swipe on touch-capable devices later.
+- Smooth rendering and responsive layout.
+- Loading/progress state for large PDFs.
+- Basic document info (title, pages, current page).
+
+Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
+- Page flip sound (toggleable).
+- Search text within document.
+- Recent files list.
+- Remember last opened page per document.
+- Print.
+- Rotate view.
+- Dark/light app chrome.
+
+## 6. Functional requirements
+
+### 6.1 Document
+- FR-D1: User can open a local PDF file.
+- FR-D2: App validates and shows friendly errors for invalid/corrupt/unsupported files.
+- FR-D3: App loads PDF metadata (page count, title when available).
+- FR-D4: User can close a document and open another.
+
+### 6.2 Reader / navigation
+- FR-R1: User can navigate by next/previous page.
+- FR-R2: User can jump to a specific page number.
+- FR-R3: User can navigate via thumbnails.
+- FR-R4: User can navigate via TOC/outline when present.
+- FR-R5: Current page / total pages are always visible.
+- FR-R6: Page-turn animation reflects direction and progress.
+
+### 6.3 View
+- FR-V1: Single-page and spread modes are supported.
+- FR-V2: Zoom controls: in, out, fit width, fit page, reset.
+- FR-V3: Fullscreen mode is supported on desktop.
+- FR-V4: Layout responds to window resize.
+- FR-V5: Rendering preserves page aspect ratio and readability.
+
+### 6.4 Platform (desktop Phase 1)
+- FR-P1: App runs on Windows, macOS, Linux.
+- FR-P2: App uses native file open dialog.
+- FR-P3: App is packageable/installable per OS.
+- FR-P4: App works offline for local PDFs.
+
+## 7. Non-functional requirements
+
+- **Performance:** first page visible quickly; page turns feel immediate; no obvious UI freezes during normal navigation.
+- **Quality:** stable on common PDFs; graceful fallback when a rendering feature is unsupported.
+- **Maintainability:** core logic is isolated and testable without a running UI.
+- **Portability:** core API does not depend on desktop-only UI toolkit types.
+- **Accessibility:** keyboard navigation, readable controls, sensible focus order (desktop baseline).
+- **Security:** treat PDF files as untrusted input; avoid executing embedded scripts; sandbox where possible.
+- **Resource use:** avoid excessive memory use; cache rendered pages with limits.
+
+## 8. Architecture requirements
+
+- AR-1: Define a **core contract/API** for document loading, page raster/vector render data, navigation, view state, search, and outline.
+- AR-2: Implement a **portable core** that contains PDF + document-state logic.
+- AR-3: Implement **platform adapters** for OS services (files, dialogs, persistence, window integration).
+- AR-4: Implement **app shells** that consume the core via the contract.
+- AR-5: Rendering backend must be swappable behind an interface (software/GPU/platform-specific).
+- AR-6: The same core contract must be usable by future mobile and web shells.
+
+## 9. Suggested module boundaries
+
+- `core/` — contracts + portable document/render logic.
+- `platform/desktop/` — OS integration for Win/macOS/Linux.
+- `apps/desktop/` — desktop UI shell.
+- `platform/mobile/`, `apps/mobile/` — future.
+- `platform/web/`, `apps/web/` — future.
+
+## 10. Acceptance criteria (Phase 1 MVP)
+
+- A user can install/run the desktop app on Windows/macOS/Linux (or build locally per OS).
+- User can open a local PDF.
+- User can read in single or two-page spread mode.
+- User can flip pages with animation via click/drag and buttons.
+- User can jump to a page, zoom, fullscreen, and resize the window without breaking layout.
+- User can navigate by thumbnails and TOC when available.
+- The app handles a 100+ page PDF without crashing.
+
+## 11. Open questions
+
+- Which native desktop stack will be used for Phase 1 (see `docs/DECISIONS.md` D-001)?
+- Which PDF engine provides the best cross-platform/native licensing + rendering quality?
+- How will page-flip animation be implemented (pre-rendered textures, shader effect, or UI animation layer)?
+- Do we need PDF text selection/copy in MVP or Phase 1.x?

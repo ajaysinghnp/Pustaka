@@ -1,0 +1,111 @@
+# Core Contract (Draft)
+
+This is the **logical contract** all Pustaka targets must follow. It is the guardrail that prevents desktop/mobile/web implementations from drifting apart.
+
+> Phase 1: define and implement the desktop binding. Mobile/web bindings are added later but must conform to this contract.
+
+## Design rule
+
+- **One contract, per-target bindings.**
+- Default implementation strategy: one portable core (`core/engine/`) exposed through target bindings.
+- If a target needs a dedicated core implementation, it is allowed **only** behind this same contract and must pass the same conformance tests.
+
+## Core responsibilities
+
+The core owns PDF/document logic and reader state. It does not own OS UI.
+
+## API surface (logical)
+
+### 1. Document lifecycle
+- `open_document(source: FilePath | Bytes | StreamRef) -> DocumentHandle`
+- `close_document(handle)`
+- `get_document_info(handle) -> DocumentInfo`
+
+`DocumentInfo` (minimum):
+- `page_count`
+- `title?`
+- `author?`
+- `outline_available`
+- `metadata` (raw map optional)
+
+### 2. Page & outline
+- `get_page_info(handle, page_index) -> PageInfo` (`width`, `height`, rotation)
+- `get_outline(handle) -> OutlineItem[]`
+- `get_page_label(handle, page_index) -> string?` (if PDF has labels)
+
+### 3. Rendering
+- `render_page(handle, request: RenderRequest) -> RenderedPage`
+- `prefetch_pages(handle, requests[])`
+- `clear_cache(handle, policy?)`
+
+`RenderRequest`:
+- `page_index`
+- `target_width` / `target_height` (or scale)
+- `fit` mode
+- `rotation`
+- `quality`/`dpr` hint
+
+`RenderedPage`:
+- `page_index`
+- `width`, `height`
+- `pixel_format` (e.g. RGBA8)
+- `buffer` / handle
+- `scale`
+- `generation`/cache key
+
+### 4. Reader state / navigation
+- `create_session(handle, options) -> SessionHandle`
+- `destroy_session(session)`
+- `get_session_state(session) -> ReaderState`
+- `dispatch(session, action) -> ReaderState`
+
+Actions (initial):
+- `NextPage`, `PrevPage`, `GoToPage(index)`
+- `SetViewMode(Single|SpreadAuto|SpreadDouble)`
+- `SetZoom(Percent|FitWidth|FitPage|ActualSize)`
+- `SetRotation`
+- `ToggleFullscreen` (shell-owned but state may be tracked)
+
+`ReaderState`:
+- `current_page`
+- `page_count`
+- `view_mode`
+- `zoom`
+- `rotation`
+- `can_next/can_prev`
+- `spread_pages[]` (current visible pages)
+
+### 5. Search (Phase 1.x)
+- `search(session|handle, query, options) -> SearchResults`
+- `get_search_result_page(result)`
+
+### 6. Events
+- `document_loaded`
+- `state_changed`
+- `page_rendered`
+- `render_progress`
+- `error`
+
+## Target bindings
+
+| Target | Binding style | Notes |
+|---|---|---|
+| Desktop (Phase 1) | Native Rust crate API | Direct use by Slint/Rust app |
+| Android (Phase 2) | C FFI + JNI/Kotlin wrapper | Stable ABI |
+| iOS (Phase 2) | C FFI + Swift wrapper | Stable ABI |
+| Web (Phase 3) | WASM exports + TS wrapper | Buffer/typed-array friendly |
+
+## Conformance requirements
+
+A target implementation/binding is acceptable when:
+- It implements the required contract surface for its phase.
+- It passes shared contract tests/fixtures.
+- It uses the same page indexing and state semantics.
+- Errors are mapped consistently.
+
+## Non-goals in core
+
+- No UI widgets.
+- No file picker dialogs.
+- No platform-specific storage paths.
+- No direct network/cloud sync.
