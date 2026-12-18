@@ -13,16 +13,20 @@ Phase 1 (desktop) scaffold is in place.
 - The previous TypeScript/WebGL prototype is preserved on branch: `archive/typescript-webgl-prototype`.
 - `master` contains the new Rust workspace + docs.
 
-## Quick start (desktop scaffold)
+## Quick start (desktop)
 
 ```bash
 # Rust 1.85+ required
+./scripts/fetch-pdfium.sh   # downloads libpdfium into shared/vendor (once)
 cargo run -p pustaka-desktop
 ```
 
-Opens a built-in demo document so the reader UI and page-turn animation can be
-explored before PDFium integration. The Open PDF dialog is wired but real PDFs
-report that the PDF engine is not integrated yet (next milestone).
+On first launch the app opens a built-in demo document (`shared/fixtures/demo.pdf`).
+Use **Open PDF** to read local PDF files (loaded with PDFium).
+
+`libpdfium` is loaded dynamically at runtime. The app checks `PDFIUM_LIB_PATH`,
+then the executable directory, then the development `shared/vendor/pdfium/` folder.
+See [`apps/desktop/README.md`](apps/desktop/README.md) for details.
 
 Run tests:
 
@@ -68,7 +72,9 @@ See:
 │   └── desktop/              # pustaka-platform-desktop: dialogs, paths, recents
 ├── apps/
 │   └── desktop/              # pustaka-desktop: Slint app shell
-└── shared/                   # Shared fixtures/design placeholders
+├── scripts/
+│   └── fetch-pdfium.sh       # fetch platform libpdfium for development
+└── shared/                   # Fixtures, design placeholders, vendored libs (ignored)
 ```
 
 ## License

@@ -30,6 +30,9 @@ The core owns PDF/document logic and reader state. It does not own OS UI.
 
 ### 2. Page & outline
 - `get_page_info(handle, page_index) -> PageInfo` (`width`, `height`, rotation)
+  - `width`/`height` are unrotated PDF points; `rotation` is the intrinsic page
+    rotation (0/90/180/270). Displayed aspect ratio applies `rotation` (see
+    `PageInfo::aspect_ratio` in `core/contracts`).
 - `get_outline(handle) -> OutlineItem[]`
 - `get_page_label(handle, page_index) -> string?` (if PDF has labels)
 
@@ -42,7 +45,7 @@ The core owns PDF/document logic and reader state. It does not own OS UI.
 - `page_index`
 - `target_width` / `target_height` (or scale)
 - `fit` mode
-- `rotation`
+- `rotation` (additional clockwise rotation on top of intrinsic page rotation)
 - `quality`/`dpr` hint
 
 `RenderedPage`:

@@ -8,4 +8,8 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+pdfium-render = { version = "=0.9.7", default-features = false, features = [
+    "pdfium_8179",
+    "thread_safe",
+] }
 pustaka-contract = { workspace = true }

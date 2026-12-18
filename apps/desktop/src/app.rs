@@ -1,31 +1,40 @@
 //! Desktop shell wiring: engine + session + Slint UI.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use pustaka_contract::{
-    DocumentEngine, DocumentHandle, DocumentSource, PageIndex, PustakaError, ReaderAction,
-    RenderRequest, RenderedPage, Viewport,
+    DocumentEngine, DocumentHandle, DocumentSource, PageIndex, PageInfo, PustakaError,
+    ReaderAction, RenderRequest, RenderedPage, Viewport,
 };
-use pustaka_engine::{DemoBackend, PustakaEngine, ReaderSession};
+use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{AppPaths, FileDialog, RecentFiles, RfdFileDialog};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::MainWindow;
 
-const RENDER_WIDTH: u32 = 900;
-const RENDER_HEIGHT: u32 = 1273;
+/// Long edge (in pixels) used when rasterizing a page for the reader stage.
+const PAGE_RENDER_LONG_EDGE: f32 = 1400.0;
+const PAGE_CACHE_MAX_PAGES: usize = 24;
+const PAGE_CACHE_MAX_BYTES: usize = 160 * 1024 * 1024;
 const FLIP_DURATION: Duration = Duration::from_millis(280);
 const MIN_ZOOM: f32 = 0.5;
 const MAX_ZOOM: f32 = 3.0;
-const DEMO_PAGES: u32 = 12;
+
+/// Built-in fixture so the reader always has something to show on first launch.
+const DEMO_PDF: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../shared/fixtures/demo.pdf"
+));
 
 pub struct AppState {
-    engine: PustakaEngine<DemoBackend>,
+    engine: PustakaEngine<PdfiumBackend>,
     handle: Option<DocumentHandle>,
     session: Option<ReaderSession>,
+    cache: PageCache,
     dialog: RfdFileDialog,
     paths: AppPaths,
     recent: RecentFiles,
@@ -41,16 +50,78 @@ struct FlipState {
     started: Instant,
 }
 
+struct CachedPage {
+    image: Image,
+    bytes: usize,
+}
+
+#[derive(Default)]
+struct PageCache {
+    entries: HashMap<PageIndex, CachedPage>,
+    order: VecDeque<PageIndex>,
+    bytes: usize,
+}
+
+impl PageCache {
+    fn get(&self, page_index: PageIndex) -> Option<Image> {
+        self.entries
+            .get(&page_index)
+            .map(|entry| entry.image.clone())
+    }
+
+    fn insert(&mut self, page_index: PageIndex, image: Image, bytes: usize) {
+        if self.entries.contains_key(&page_index) {
+            return;
+        }
+        self.entries.insert(page_index, CachedPage { image, bytes });
+        self.order.push_back(page_index);
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.evict();
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.bytes = 0;
+    }
+
+    fn evict(&mut self) {
+        while self.order.len() > PAGE_CACHE_MAX_PAGES || self.bytes > PAGE_CACHE_MAX_BYTES {
+            // Always keep at least the most recently inserted page.
+            if self.order.len() <= 1 {
+                break;
+            }
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(entry) = self.entries.remove(&oldest) {
+                self.bytes = self.bytes.saturating_sub(entry.bytes);
+            }
+        }
+    }
+}
+
 impl AppState {
     pub fn new() -> Self {
-        let mut engine = PustakaEngine::new(DemoBackend::new(DEMO_PAGES));
+        let mut engine = PustakaEngine::new(PdfiumBackend::new());
 
         let demo_source = DocumentSource::Bytes {
-            name: Some("Pustaka demo".to_string()),
-            data: Vec::new(),
+            name: Some("Pustaka Demo".to_string()),
+            data: DEMO_PDF.to_vec(),
         };
 
-        let handle = engine.open(&demo_source).ok();
+        let (handle, status) = match engine.open(&demo_source) {
+            Ok(handle) => (
+                Some(handle),
+                "Built-in demo document — use Open PDF to read your own files.".to_string(),
+            ),
+            Err(error) => (None, format!("Could not load PDF engine: {error}")),
+        };
+
+        let title = handle
+            .and_then(|handle| engine.document_info(handle).ok())
+            .and_then(|info| info.title)
+            .unwrap_or_else(|| "Pustaka Demo Document".to_string());
         let session = handle.and_then(|handle| {
             engine
                 .document_info(handle)
@@ -65,43 +136,54 @@ impl AppState {
             engine,
             handle,
             session,
+            cache: PageCache::default(),
             dialog: RfdFileDialog,
             paths,
             recent,
             flip: None,
-            title: "Pustaka Demo".to_string(),
-            status: "Demo document — PDF engine integration is the next milestone.".to_string(),
+            title,
+            status,
             last_viewport: default_viewport(),
         }
     }
 
-    fn render_page(
-        &mut self,
-        handle: DocumentHandle,
-        page_index: PageIndex,
-    ) -> Result<Image, PustakaError> {
-        let request = RenderRequest::new(page_index, RENDER_WIDTH, RENDER_HEIGHT);
+    /// Render a page image, reusing the per-document cache when possible.
+    fn page_image(&mut self, page_index: PageIndex) -> Result<Image, PustakaError> {
+        if let Some(image) = self.cache.get(page_index) {
+            return Ok(image);
+        }
+
+        let handle = self
+            .handle
+            .ok_or(PustakaError::DocumentNotFound(DocumentHandle(0)))?;
+        let page_info = self.engine.page_info(handle, page_index)?;
+        let (width, height) = render_dimensions(&page_info);
+        let request = RenderRequest::new(page_index, width, height);
         let rendered = self.engine.render_page(handle, &request)?;
-        Ok(to_image(&rendered))
+        let bytes = rendered.pixels.len();
+        let image = to_image(&rendered);
+        self.cache.insert(page_index, image.clone(), bytes);
+        Ok(image)
     }
 
     fn render_spread(
         &mut self,
         first_page: PageIndex,
     ) -> Result<(Image, Option<Image>), PustakaError> {
-        let handle = self
-            .handle
-            .ok_or(PustakaError::DocumentNotFound(DocumentHandle(0)))?;
-
-        let (spread, page_count) = self
+        let spread = self
             .session
             .as_ref()
-            .map(|session| (session.state().spread, session.page_count()))
-            .unwrap_or((false, 0));
+            .map(|session| session.state().spread)
+            .unwrap_or(false);
+        let page_count = self
+            .session
+            .as_ref()
+            .map(|session| session.page_count())
+            .unwrap_or(0);
 
-        let left = self.render_page(handle, first_page)?;
+        let left = self.page_image(first_page)?;
         let right = if spread && first_page + 1 < page_count {
-            Some(self.render_page(handle, first_page + 1)?)
+            Some(self.page_image(first_page + 1)?)
         } else {
             None
         };
@@ -114,6 +196,21 @@ fn default_viewport() -> Viewport {
     Viewport {
         width_px: 1180.0,
         height_px: 764.0,
+    }
+}
+
+fn render_dimensions(page_info: &PageInfo) -> (u32, u32) {
+    let aspect = page_info.aspect_ratio().clamp(0.05, 20.0);
+    if aspect >= 1.0 {
+        (
+            PAGE_RENDER_LONG_EDGE.round() as u32,
+            (PAGE_RENDER_LONG_EDGE / aspect).round().max(1.0) as u32,
+        )
+    } else {
+        (
+            (PAGE_RENDER_LONG_EDGE * aspect).round().max(1.0) as u32,
+            PAGE_RENDER_LONG_EDGE.round() as u32,
+        )
     }
 }
 
@@ -135,7 +232,12 @@ fn viewport_from(ui: &MainWindow) -> Viewport {
 /// Push session/engine state into the UI.
 pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
-        ui.set_status_text("No document open".into());
+        ui.set_doc_title(state.title.clone().into());
+        ui.set_status_text(state.status.clone().into());
+        ui.set_can_prev(false);
+        ui.set_can_next(false);
+        ui.set_page_label("— / —".into());
+        ui.set_page_input("1".into());
         return;
     };
 
@@ -181,6 +283,8 @@ fn open_path(ui: &MainWindow, state: &mut AppState, path: PathBuf) {
                 let _ = state.engine.close(old);
             }
             state.handle = Some(handle);
+            state.cache.clear();
+            state.flip = None;
 
             match state.engine.document_info(handle) {
                 Ok(info) => {
@@ -188,12 +292,19 @@ fn open_path(ui: &MainWindow, state: &mut AppState, path: PathBuf) {
                     state.title = info
                         .title
                         .clone()
+                        .filter(|title| !title.trim().is_empty())
                         .or_else(|| {
                             path.file_stem()
                                 .map(|stem| stem.to_string_lossy().into_owned())
                         })
                         .unwrap_or_else(|| "Untitled".to_string());
-                    state.status = format!("Opened {}", path.display());
+                    let toc = if info.outline_available {
+                        " · outline available"
+                    } else {
+                        ""
+                    };
+                    state.status =
+                        format!("Opened {} ({} pages{toc})", path.display(), info.page_count);
                     state.recent.add(path);
                     let _ = state.paths.ensure();
                     let _ = state.recent.save(&state.paths.recent_files_path());
@@ -201,6 +312,7 @@ fn open_path(ui: &MainWindow, state: &mut AppState, path: PathBuf) {
                 }
                 Err(error) => {
                     state.status = format!("Could not read document: {error}");
+                    state.session = None;
                     ui.set_status_text(state.status.clone().into());
                 }
             }

@@ -14,6 +14,7 @@ pustaka-platform-desktop = { workspace = true }
 slint = { version = "=1.18.1", default-features = false, features = [
     "std",
     "backend-winit",
+    "renderer-femtovg",
     "renderer-software",
     "compat-1-2",
 ] }

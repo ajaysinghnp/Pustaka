@@ -8,29 +8,29 @@
 - [x] Confirm D-001 stack (Rust + Slint + PDFium) and licensing. (D-001/D-002 accepted; PDFium licensing/bundling review still pending in D-005.)
 - [x] Create desktop app scaffold (`apps/desktop`) and core crate (`core`).
 - [x] Define core contract types/API (`core/contracts`).
-- [ ] Add sample PDF fixtures in `shared/fixtures/`.
-- [ ] Integrate PDFium backend (`PdfBackend` implementation) and verify per-OS bundling.
+- [x] Add sample PDF fixtures in `shared/fixtures/` (`demo.pdf`, `rotated.pdf`).
+- [x] Integrate PDFium backend (`PdfBackend` implementation) and verify macOS library loading. Cross-OS packaging/bundling still pending.
 
 ### Milestone 1 — Open and render
-- [ ] Open local PDF via native file dialog.
-- [ ] Load metadata and page count.
-- [ ] Render current page as image.
-- [ ] Basic viewer window with status.
+- [x] Open local PDF via native file dialog.
+- [x] Load metadata and page count.
+- [x] Render current page as image.
+- [x] Basic viewer window with status.
 
 ### Milestone 2 — Reader experience
-- [ ] Next/previous/jump-to-page navigation.
-- [ ] Single-page and two-page spread modes.
-- [ ] Zoom in/out/fit width/fit page.
-- [ ] Resize-responsive layout.
-- [ ] Fullscreen mode.
-- [ ] Keyboard shortcuts.
+- [x] Next/previous/jump-to-page navigation.
+- [x] Single-page and two-page spread modes.
+- [ ] Zoom in/out/fit width/fit page. (In/out/reset work; FitWidth explicit mode pending.)
+- [x] Resize-responsive layout.
+- [x] Fullscreen mode.
+- [x] Keyboard shortcuts.
 
 ### Milestone 3 — Flipbook UX
-- [ ] Page-flip animation (forward/backward).
+- [ ] Page-flip animation (forward/backward). (Slide placeholder exists; curl/3D pending.)
 - [ ] Click/drag page-turn interaction.
-- [ ] Page prefetch/cache for smooth turns.
+- [x] Page cache for instant revisits (adjacent-page prefetch pending).
 - [ ] Thumbnail strip/panel.
-- [ ] TOC/outline panel (when available).
+- [ ] TOC/outline panel (outline data already exposed by core).
 
 ### Milestone 4 — Desktop polish & packaging
 - [ ] Error handling and loading states.

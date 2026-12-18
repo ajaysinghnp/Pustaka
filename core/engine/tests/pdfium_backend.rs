@@ -1,0 +1,180 @@
+use std::path::PathBuf;
+
+use pustaka_contract::{DocumentEngine, DocumentSource, PustakaError, RenderRequest};
+use pustaka_engine::{PdfiumBackend, PustakaEngine};
+
+fn fixture_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shared/fixtures/demo.pdf")
+}
+
+fn engine_or_skip() -> Option<PustakaEngine<PdfiumBackend>> {
+    let mut engine = PustakaEngine::new(PdfiumBackend::new());
+    match engine.open(&DocumentSource::Bytes {
+        name: Some("probe".to_string()),
+        data: vec![b'%'],
+    }) {
+        Err(PustakaError::EngineUnavailable(message)) => {
+            eprintln!("skipping PDFium test: {message}");
+            None
+        }
+        _ => Some(engine),
+    }
+}
+
+#[test]
+fn opens_fixture_from_path_and_reports_info() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let handle = engine
+        .open(&DocumentSource::Path(fixture_path()))
+        .expect("demo fixture opens");
+
+    let info = engine.document_info(handle).expect("document info");
+    assert_eq!(info.page_count, 12);
+    assert_eq!(info.title.as_deref(), Some("Pustaka Demo Document"));
+    assert_eq!(info.author.as_deref(), Some("Pustaka"));
+    assert!(info.outline_available);
+
+    let outline = engine.outline(handle).expect("outline");
+    assert_eq!(outline.len(), 2);
+    assert_eq!(outline[0].title, "Cover");
+    assert_eq!(outline[0].page_index, Some(0));
+    assert_eq!(outline[1].title, "Page 6");
+    assert_eq!(outline[1].page_index, Some(5));
+}
+
+#[test]
+fn opens_fixture_from_bytes() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let bytes = std::fs::read(fixture_path()).expect("fixture readable");
+    let handle = engine
+        .open(&DocumentSource::Bytes {
+            name: Some("demo.pdf".to_string()),
+            data: bytes,
+        })
+        .expect("bytes open");
+    assert_eq!(engine.document_info(handle).expect("info").page_count, 12);
+}
+
+#[test]
+fn reports_page_geometry_and_renders_opaque_rgba() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let handle = engine
+        .open(&DocumentSource::Path(fixture_path()))
+        .expect("fixture opens");
+
+    let page_info = engine.page_info(handle, 0).expect("page info");
+    assert!((page_info.width_pt - 595.0).abs() < 0.5);
+    assert!((page_info.height_pt - 842.0).abs() < 0.5);
+    assert_eq!(page_info.rotation, 0);
+
+    let rendered = engine
+        .render_page(handle, &RenderRequest::new(0, 300, 424))
+        .expect("page renders");
+    assert_eq!(rendered.width, 300);
+    assert_eq!(rendered.height, 424);
+    assert_eq!(rendered.pixels.len(), rendered.expected_len());
+    assert!(rendered.pixels.chunks_exact(4).all(|px| px[3] == 255));
+
+    // The fixture has a colored header band; make sure rendering actually
+    // produced non-white content in the right RGBA channel order.
+    let colored_pixels = rendered
+        .pixels
+        .chunks_exact(4)
+        .filter(|px| px[0] != 255 || px[1] != 255 || px[2] != 255)
+        .count();
+    assert!(colored_pixels > 1000, "rendered page looks blank");
+
+    let band_idx = (10 * rendered.width as usize + 150) * 4;
+    let (r, g, b) = (
+        rendered.pixels[band_idx],
+        rendered.pixels[band_idx + 1],
+        rendered.pixels[band_idx + 2],
+    );
+    assert!(
+        r > 150 && g < 140 && b < 120,
+        "expected red header band at top, got ({r}, {g}, {b})"
+    );
+}
+
+#[test]
+fn honors_intrinsic_page_rotation() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let rotated =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shared/fixtures/rotated.pdf");
+    let handle = engine
+        .open(&DocumentSource::Path(rotated))
+        .expect("rotated fixture opens");
+
+    let info = engine.page_info(handle, 0).expect("page info");
+    assert_eq!(info.rotation, 90);
+    // Displayed aspect ratio swaps width and height.
+    assert!(info.aspect_ratio() > 1.0);
+
+    // Request dimensions matching the displayed (landscape) orientation.
+    let rendered = engine
+        .render_page(handle, &RenderRequest::new(0, 420, 300))
+        .expect("rotated page renders");
+    assert_eq!(rendered.width, 420);
+    assert_eq!(rendered.height, 300);
+
+    let pixel = |x: usize, y: usize| {
+        let idx = (y * rendered.width as usize + x) * 4;
+        (
+            rendered.pixels[idx],
+            rendered.pixels[idx + 1],
+            rendered.pixels[idx + 2],
+        )
+    };
+    // The red marker sits in the PDF's bottom-left corner. After a 90° clockwise
+    // page rotation it appears in the top-left of the landscape render.
+    let top_left = pixel(10, 10);
+    assert!(
+        top_left.0 > 180 && top_left.1 < 80 && top_left.2 < 80,
+        "expected red marker at top-left, got {top_left:?}"
+    );
+    let bottom_left = pixel(10, 290);
+    assert!(
+        bottom_left.0 > 180 && bottom_left.1 > 180,
+        "expected light background at bottom-left, got {bottom_left:?}"
+    );
+}
+
+#[test]
+fn rejects_invalid_bytes_and_out_of_range_pages() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+
+    let err = engine
+        .open(&DocumentSource::Bytes {
+            name: None,
+            data: b"not a pdf".to_vec(),
+        })
+        .expect_err("invalid PDF rejected");
+    assert!(matches!(
+        err,
+        PustakaError::InvalidSource(_) | PustakaError::DocumentOpen(_)
+    ));
+
+    let handle = engine
+        .open(&DocumentSource::Path(fixture_path()))
+        .expect("fixture opens");
+    let err = engine
+        .render_page(handle, &RenderRequest::new(12, 32, 32))
+        .expect_err("out-of-range page rejected");
+    assert_eq!(
+        err,
+        PustakaError::PageOutOfRange {
+            page_index: 12,
+            page_count: 12
+        }
+    );
+}

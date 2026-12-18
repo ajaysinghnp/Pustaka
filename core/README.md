@@ -6,10 +6,13 @@ Portable Pustaka core.
 
 - `contracts/` (`pustaka-contract`) — stable logical API/types shared by every target.
 - `engine/` (`pustaka-engine`) — portable implementation:
-  - `backend.rs`: `PdfBackend` boundary + built-in `DemoBackend` (placeholder until PDFium).
+  - `backend.rs`: `PdfBackend` boundary + built-in `DemoBackend` (test helper).
+  - `pdfium_backend.rs`: real `PdfiumBackend` (dynamic library loading, metadata,
+    outlines, page geometry/rotation, RGBA page rendering).
   - `engine.rs`: `PustakaEngine` implementing `DocumentEngine`.
   - `session.rs`: pure reader/navigation state (`ReaderSession`).
-- Integration tests live in `engine/tests/`.
+- Integration tests live in `engine/tests/` (PDFium tests skip gracefully if
+  `libpdfium` is not installed).
 
 ## Rules
 

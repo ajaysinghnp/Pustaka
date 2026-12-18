@@ -10,8 +10,10 @@
 
 pub mod backend;
 pub mod engine;
+pub mod pdfium_backend;
 pub mod session;
 
 pub use backend::{DemoBackend, PdfBackend};
 pub use engine::PustakaEngine;
+pub use pdfium_backend::PdfiumBackend;
 pub use session::ReaderSession;
