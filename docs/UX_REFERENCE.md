@@ -56,17 +56,26 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   between the front and back covers the same way.
 - On open spreads, hovering a page corner shows a dog-ear paper fold trigger
   and hovering an outer side edge peels a paper slice to preview the adjacent
-  page. On a resting hardcover, any corner/side hover lifts the free rigid
-  board edge straight up and reveals a sliver of the inside page instead of
-  showing a paper curl. All triggers are clickable.
+  page. On a resting hardcover, the closed book is rendered as a separate rigid
+  cover shell over an inside page block; hovering any corner/side lifts the
+  whole free board edge around the spine (shell, spine, tooling, and cover art
+  together) and reveals the inside page beneath, instead of showing a paper
+  curl. After the cover opens, pages behave as normal. All triggers are
+  clickable.
 - Closed cover/back-cover states keep the page block slim rather than showing
   a thick stack of pages behind the cover.
 - Starting a turn plays a short paper-swish sound. The toolbar shows
   **Sound**/**Muted** (and `M` toggles it); the preference persists across
   launches and the app stays quiet if no audio output is available.
-- Desktop provides a native menu bar with **File** (Open PDF, Quit), **View**
-  (zoom, fullscreen, page-turn sound), and **Go** (first/previous/next/last
-  page), complementing toolbar, keyboard, and page-area controls.
+- Desktop provides a native menu bar with **File** (Open PDF, Home, Quit),
+  **View** (zoom, fullscreen, page-turn sound), and **Go**
+  (first/previous/next/last page), complementing toolbar, keyboard, and
+  page-area controls.
+- The initial screen is a welcome/home page with a tools list (Flipbook Reader
+  ready now; future PDF tools load their own separate pages) and recent
+  documents. The built-in sample PDF is always the first recent entry; clicking
+  any recent entry or **Open PDF** opens the document. **File > Home** returns
+  to this page.
 
 ## UX principles
 

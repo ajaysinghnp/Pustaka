@@ -36,8 +36,14 @@ feature in `pdfium-render = "=0.9.7"`.
 
 ## What works now
 
-- Built-in 12-page **demo document** from `shared/fixtures/demo.pdf`.
-- **Open PDF** via native dialog; real local PDFs load through PDFium.
+- **Welcome/home page** on launch: a tools launcher (Flipbook Reader enabled;
+  Merge/Split/Compress placeholders marked "Soon") plus a recent-documents list.
+  The built-in 12-page **demo document** from `shared/fixtures/demo.pdf` is
+  always the first recent item; up to four saved recent files follow. Clicking
+  any entry opens it.
+- **Open PDF** via native dialog; real local PDFs load through PDFium and are
+  saved to recent files. **File > Home** closes the document and returns to the
+  welcome page.
 - Metadata title/author and page count; encrypted PDFs report a password error.
 - Single-page / two-page spread auto layout (breakpoint 906 logical px).
 - Hardcover book shell with a closed front cover and (for even page counts) a
@@ -49,10 +55,12 @@ feature in `pdfium-render = "=0.9.7"`.
   pages; hardcover front/back covers lift as rigid boards with visible board
   thickness instead of paper curl/fold.
 - Hover triggers in two-page mode: open-spread corners show dog-ear folds and
-  outer edges peel back to preview a sliver of the adjacent page; on a resting
-  hardcover any corner/side hover lifts the free board edge to preview the
-  inside page.
-- Native menu bar: **File** (Open PDF, Quit), **View** (zoom, fullscreen,
+  outer edges peel back to preview a sliver of the adjacent page. Closed
+  hardcovers render as two separate layers: the pages stay in an inside page
+  block while a rigid cover shell (leather board, spine, tooling, printed cover
+  art, board-edge thickness) sits on top; any corner/side hover lifts that free
+  board edge around the spine and reveals the inside page beneath.
+- Native menu bar: **File** (Open PDF, Home, Quit), **View** (zoom, fullscreen,
   page-turn sound), and **Go** (first/previous/next/last page).
 - Navigation: next, previous, go-to-page input, Home/End, arrow keys,
   PageUp/PageDown, Space, `F`/`F11` fullscreen, `M` sound toggle, `Esc` exits
@@ -68,8 +76,9 @@ feature in `pdfium-render = "=0.9.7"`.
 
 ## Layout
 
-- `ui/main.slint` — window, toolbar, book stage, status bar.
-- `src/app.rs` — engine/session wiring, page cache, rendering to Slint images.
+- `ui/main.slint` — window, welcome page, toolbar, book stage, status bar.
+- `src/app.rs` — welcome/recents model, engine/session wiring, page cache,
+  rendering to Slint images.
 - `src/main.rs` — bootstrap + shared 16 ms timer.
 
 ## Next steps

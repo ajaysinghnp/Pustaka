@@ -41,12 +41,14 @@
 - [x] Dockable toolbar (top/left/right/bottom/floating picker).
 - [x] Page cache for instant revisits (adjacent-page prefetch pending).
 - [x] Page-turn sound with toolbar/`M` toggle and persisted preference.
+- [x] Welcome/home page with tools launcher and recent documents (built-in
+  sample first; up to four saved recent files; **File > Home** returns to it).
 - [ ] Thumbnail strip/panel.
 - [ ] TOC/outline panel (outline data already exposed by core).
 
 ### Milestone 4 — Desktop polish & packaging
 - [ ] Error handling and loading states.
-- [ ] Recent files + last page restore.
+- [ ] Resume last page/document (recent file list is in place on the home page).
 - [ ] App icon/branding.
 - [ ] Package/build for Windows/macOS/Linux.
 - [ ] Smoke test checklist per OS.

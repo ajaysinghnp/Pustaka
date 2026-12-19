@@ -21,8 +21,11 @@ Phase 1 (desktop) scaffold is in place.
 cargo run -p pustaka-desktop
 ```
 
-On first launch the app opens a built-in demo document (`shared/fixtures/demo.pdf`).
-Use **Open PDF** to read local PDF files (loaded with PDFium).
+On first launch the app opens a welcome page with the available tools and a
+recent-documents list. The built-in sample (`shared/fixtures/demo.pdf`) is always
+the first recent item; clicking it or any recent entry opens the document. Use
+**Open PDF** in the welcome page or the File menu to read local PDF files (loaded
+with PDFium).
 
 `libpdfium` is loaded dynamically at runtime. The app checks `PDFIUM_LIB_PATH`,
 then the executable directory, then the development `shared/vendor/pdfium/` folder.

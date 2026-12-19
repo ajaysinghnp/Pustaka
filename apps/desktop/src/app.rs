@@ -14,9 +14,9 @@ use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{
     AppPaths, FileDialog, PageTurnSound, Preferences, RecentFiles, RfdFileDialog,
 };
-use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
+use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
-use crate::MainWindow;
+use crate::{MainWindow, RecentDocument};
 
 /// Long edge (in pixels) used when rasterizing a page for the reader stage.
 const PAGE_RENDER_LONG_EDGE: f32 = 1400.0;
@@ -47,6 +47,13 @@ pub struct AppState {
     status: String,
     last_viewport: Viewport,
     last_fullscreen: bool,
+    welcome_targets: Vec<WelcomeTarget>,
+}
+
+#[derive(Clone)]
+enum WelcomeTarget {
+    Demo,
+    Path(PathBuf),
 }
 
 struct FlipState {
@@ -123,40 +130,15 @@ impl PageCache {
 
 impl AppState {
     pub fn new() -> Self {
-        let mut engine = PustakaEngine::new(PdfiumBackend::new());
-
-        let demo_source = DocumentSource::Bytes {
-            name: Some("Pustaka Demo".to_string()),
-            data: DEMO_PDF.to_vec(),
-        };
-
-        let (handle, status) = match engine.open(&demo_source) {
-            Ok(handle) => (
-                Some(handle),
-                "Built-in demo document — use Open PDF to read your own files.".to_string(),
-            ),
-            Err(error) => (None, format!("Could not load PDF engine: {error}")),
-        };
-
-        let title = handle
-            .and_then(|handle| engine.document_info(handle).ok())
-            .and_then(|info| info.title)
-            .unwrap_or_else(|| "Pustaka Demo Document".to_string());
-        let session = handle.and_then(|handle| {
-            engine
-                .document_info(handle)
-                .ok()
-                .map(|info| ReaderSession::new(info.page_count, default_viewport()))
-        });
-
+        let engine = PustakaEngine::new(PdfiumBackend::new());
         let paths = AppPaths::default_for_app();
         let recent = RecentFiles::load(&paths.recent_files_path());
         let preferences = Preferences::load(&paths.preferences_path());
 
         Self {
             engine,
-            handle,
-            session,
+            handle: None,
+            session: None,
             cache: PageCache::default(),
             dialog: RfdFileDialog,
             paths,
@@ -164,10 +146,11 @@ impl AppState {
             preferences,
             sound: PageTurnSound::new(),
             flip: None,
-            title,
-            status,
+            title: "Pustaka".to_string(),
+            status: "Open a PDF or choose a recent document to start reading.".to_string(),
             last_viewport: default_viewport(),
             last_fullscreen: false,
+            welcome_targets: Vec::new(),
         }
     }
 
@@ -270,19 +253,62 @@ fn viewport_from(ui: &MainWindow) -> Viewport {
     }
 }
 
+/// Push the welcome-page recent document list into the UI.
+fn refresh_welcome(ui: &MainWindow, state: &mut AppState) {
+    let mut targets = Vec::new();
+    let mut docs = Vec::new();
+
+    // The bundled sample is always the default recent item.
+    targets.push(WelcomeTarget::Demo);
+    docs.push(RecentDocument {
+        title: "Pustaka Demo Document".into(),
+        detail: "Built-in sample PDF · 12 pages".into(),
+        badge: "Sample".into(),
+    });
+
+    for path in state.recent.entries().iter().take(4) {
+        let title = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| "Untitled document".to_string());
+        targets.push(WelcomeTarget::Path(path.clone()));
+        docs.push(RecentDocument {
+            title: title.into(),
+            detail: path.to_string_lossy().into_owned().into(),
+            badge: "".into(),
+        });
+    }
+
+    state.welcome_targets = targets;
+    ui.set_recent_documents(ModelRc::new(VecModel::from(docs)));
+}
+
 /// Push session/engine state into the UI.
 pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     ui.set_sound_enabled(state.preferences.sound_enabled());
     let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
-        ui.set_doc_title(state.title.clone().into());
+        ui.set_welcome(true);
+        ui.set_doc_title("Pustaka".into());
         ui.set_status_text(state.status.clone().into());
         ui.set_can_prev(false);
         ui.set_can_next(false);
         ui.set_page_label("— / —".into());
         ui.set_page_input("1".into());
+        ui.set_spread(false);
+        ui.set_flipping(false);
+        ui.set_single_turn(false);
+        ui.set_cover_opening(false);
+        ui.set_cover_closing(false);
+        ui.set_back_opening(false);
+        ui.set_back_closing(false);
+        ui.set_at_cover(false);
+        ui.set_at_back_cover(false);
+        refresh_welcome(ui, state);
         return;
     };
 
+    ui.set_welcome(false);
     ui.set_spread(reader.spread);
 
     match state.render_visible_pages(&reader.visible_pages) {
@@ -340,12 +366,26 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     }
 }
 
-/// Open a document at `path`.
+fn title_from_path(path: &std::path::Path) -> String {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| "Untitled".to_string())
+}
+
+/// Open a document from any engine source.
 ///
 /// Callers must not hold the `RefCell` borrow while showing a native file
 /// dialog; pick the path first, then call this.
-fn open_path(ui: &MainWindow, state: &mut AppState, path: PathBuf) {
-    match state.engine.open(&DocumentSource::Path(path.clone())) {
+fn open_source(
+    ui: &MainWindow,
+    state: &mut AppState,
+    source: DocumentSource,
+    display: String,
+    title_fallback: String,
+    recent_path: Option<PathBuf>,
+) {
+    match state.engine.open(&source) {
         Ok(handle) => {
             if let Some(old) = state.handle.take() {
                 let _ = state.engine.close(old);
@@ -361,35 +401,75 @@ fn open_path(ui: &MainWindow, state: &mut AppState, path: PathBuf) {
                         .title
                         .clone()
                         .filter(|title| !title.trim().is_empty())
-                        .or_else(|| {
-                            path.file_stem()
-                                .map(|stem| stem.to_string_lossy().into_owned())
-                        })
-                        .unwrap_or_else(|| "Untitled".to_string());
+                        .unwrap_or(title_fallback);
                     let toc = if info.outline_available {
                         " · outline available"
                     } else {
                         ""
                     };
-                    state.status =
-                        format!("Opened {} ({} pages{toc})", path.display(), info.page_count);
-                    state.recent.add(path);
-                    let _ = state.paths.ensure();
-                    let _ = state.recent.save(&state.paths.recent_files_path());
+                    state.status = format!("Opened {display} ({} pages{toc})", info.page_count);
+                    if let Some(path) = recent_path {
+                        state.recent.add(path);
+                        let _ = state.paths.ensure();
+                        let _ = state.recent.save(&state.paths.recent_files_path());
+                    }
                     refresh(ui, state);
                 }
                 Err(error) => {
                     state.status = format!("Could not read document: {error}");
                     state.session = None;
-                    ui.set_status_text(state.status.clone().into());
+                    refresh(ui, state);
                 }
             }
         }
         Err(error) => {
-            state.status = format!("{error}");
+            state.status = format!("Could not open {display}: {error}");
             ui.set_status_text(state.status.clone().into());
         }
     }
+}
+
+/// Open a document at `path`.
+fn open_path(ui: &MainWindow, state: &mut AppState, path: PathBuf) {
+    let display = path.display().to_string();
+    let fallback = title_from_path(&path);
+    open_source(
+        ui,
+        state,
+        DocumentSource::Path(path.clone()),
+        display,
+        fallback,
+        Some(path),
+    );
+}
+
+/// Open the bundled sample document.
+fn open_demo(ui: &MainWindow, state: &mut AppState) {
+    let source = DocumentSource::Bytes {
+        name: Some("Pustaka Demo".to_string()),
+        data: DEMO_PDF.to_vec(),
+    };
+    open_source(
+        ui,
+        state,
+        source,
+        "the built-in sample PDF".to_string(),
+        "Pustaka Demo Document".to_string(),
+        None,
+    );
+}
+
+/// Close the current document and return to the welcome page.
+fn close_document(ui: &MainWindow, state: &mut AppState) {
+    if let Some(handle) = state.handle.take() {
+        let _ = state.engine.close(handle);
+    }
+    state.session = None;
+    state.cache.clear();
+    state.flip = None;
+    state.title = "Pustaka".to_string();
+    state.status = "Open a PDF or choose a recent document to start reading.".to_string();
+    refresh(ui, state);
 }
 
 fn goto_page(ui: &MainWindow, state: &mut AppState, text: &str) {
@@ -677,6 +757,42 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move || {
             if let Some(ui) = weak.upgrade() {
                 exit_fullscreen(&ui);
+            }
+        }
+    });
+
+    ui.on_home_clicked({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    close_document(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_open_recent({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            let Some(ui) = weak.upgrade() else { return };
+            let target = {
+                let Ok(state) = state.try_borrow() else {
+                    return;
+                };
+                state
+                    .welcome_targets
+                    .get(usize::try_from(index).unwrap_or(usize::MAX))
+                    .cloned()
+            };
+            let Some(target) = target else { return };
+            if let Ok(mut state) = state.try_borrow_mut() {
+                match target {
+                    WelcomeTarget::Demo => open_demo(&ui, &mut state),
+                    WelcomeTarget::Path(path) => open_path(&ui, &mut state, path),
+                }
             }
         }
     });

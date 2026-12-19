@@ -1,4 +1,14 @@
 // ---------------------------------------------------------------------------
+// Welcome page data
+// ---------------------------------------------------------------------------
+
+export struct RecentDocument {
+    title: string,
+    detail: string,
+    badge: string,
+}
+
+// ---------------------------------------------------------------------------
 // Reusable chrome
 // ---------------------------------------------------------------------------
 
@@ -367,6 +377,358 @@ component CoverFrame inherits Rectangle {
     }
 }
 
+// A closed hardcover book: the rigid cover board (leather rim, spine,
+// tooling, and printed cover art) sits on top of the inside page block and
+// lifts around the spine on hover. This keeps the hard shell separate from
+// the pages that turn inside it.
+component ClosedHardcover inherits Rectangle {
+    in property <image> cover-page;
+    in property <image> inside-page;
+    in property <bool> back: false;
+    in property <bool> spine-right: false;
+    in property <float> lift: 0.0;
+
+    property <float> clamped-lift: max(0.0, min(1.0, self.lift));
+    property <length> board-lift: 34px * self.clamped-lift;
+    property <length> stack-x: self.spine-right ? 4px : 10px;
+    property <length> stack-y: 4px;
+    property <length> stack-width: max(0px, self.width - 14px);
+    property <length> stack-height: max(0px, self.height - 8px);
+    property <length> art-x: 26px;
+    property <length> art-y: 18px;
+    property <length> art-width: max(0px, self.width - 52px);
+    property <length> art-height: max(0px, self.height - 36px);
+
+    // Inside pages revealed as the rigid cover lifts.
+    if self.clamped-lift > 0.004 : Rectangle {
+        x: root.stack-x;
+        y: root.stack-y;
+        width: root.stack-width;
+        height: root.stack-height;
+        clip: true;
+
+        Image {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            source: root.inside-page;
+            image-fit: fill;
+        }
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            opacity: 0.35 + 0.5 * root.clamped-lift;
+            background: root.spine-right
+                ? @linear-gradient(90deg, #00000000 26%, #00000030 62%, #000000a0 100%)
+                : @linear-gradient(90deg, #000000a0 0%, #00000030 38%, #00000000 74%);
+        }
+
+        // Page-stack edge on the free side.
+        Rectangle {
+            x: root.spine-right ? 0px : parent.width - 7px;
+            y: 0px;
+            width: 7px;
+            height: 100%;
+            background: root.spine-right
+                ? @linear-gradient(90deg, #6f695d 0%, #cfc6b5 45%, #f1e9da 100%)
+                : @linear-gradient(90deg, #f1e9da 0%, #cfc6b5 55%, #6f695d 100%);
+        }
+
+        Rectangle {
+            x: root.spine-right ? 2px : parent.width - 4px;
+            y: 0px;
+            width: 1px;
+            height: 100%;
+            background: #ffffff80;
+        }
+    }
+
+    // Separate rigid cover board.
+    board := Rectangle {
+        x: root.spine-right ? root.board-lift : 0px;
+        y: 0px;
+        width: max(10px, root.width - root.board-lift);
+        height: root.height;
+        border-radius: 12px;
+        clip: true;
+        background: @linear-gradient(145deg, #4b2b22 0%, #351d18 38%, #24120f 72%, #3b211b 100%);
+        border-width: 1.5px;
+        border-color: #6e4a36;
+        drop-shadow-color: #000000c0;
+        drop-shadow-blur: 24px + root.clamped-lift * 14px;
+        drop-shadow-offset-y: 12px + root.clamped-lift * 5px;
+        drop-shadow-offset-x: root.spine-right ? -root.clamped-lift * 6px : root.clamped-lift * 6px;
+
+        // Fixed-size board artwork clipped at the moving free edge.
+        Rectangle {
+            x: root.spine-right ? parent.width - root.width : 0px;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            background: transparent;
+
+            Rectangle {
+                x: 7px;
+                y: 7px;
+                width: root.width - 14px;
+                height: root.height - 14px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: #c9a45c55;
+                background: transparent;
+            }
+
+            Rectangle {
+                x: 15px;
+                y: 15px;
+                width: root.width - 30px;
+                height: root.height - 30px;
+                border-radius: 6px;
+                border-width: 0.5px;
+                border-color: #c9a45c2a;
+                background: transparent;
+            }
+
+            // Spine strip mirrored for the back cover.
+            if !root.spine-right : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 17px;
+                height: 100%;
+                border-top-left-radius: 11px;
+                border-bottom-left-radius: 11px;
+                background: @linear-gradient(90deg, #160b09 0%, #2d1813 55%, #4b2b22 100%);
+            }
+            if root.spine-right : Rectangle {
+                x: parent.width - 17px;
+                y: 0px;
+                width: 17px;
+                height: 100%;
+                border-top-right-radius: 11px;
+                border-bottom-right-radius: 11px;
+                background: @linear-gradient(90deg, #4b2b22 0%, #2d1813 45%, #160b09 100%);
+            }
+
+            // Raised spine bands.
+            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
+            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
+            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
+            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
+            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
+            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
+            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
+            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
+
+            // Printed cover artwork set into the board rim.
+            Image {
+                x: root.art-x;
+                y: root.art-y;
+                width: root.art-width;
+                height: root.art-height;
+                source: root.cover-page;
+                image-fit: fill;
+            }
+
+            CoverFrame {
+                x: root.art-x;
+                y: root.art-y;
+                width: root.art-width;
+                height: root.art-height;
+                back: root.back;
+                spine-right: root.spine-right;
+            }
+        }
+
+        // Visible board thickness at the free edge.
+        Rectangle {
+            x: root.spine-right ? 0px : parent.width - 5px;
+            y: 0px;
+            width: 5px;
+            height: 100%;
+            background: root.spine-right
+                ? @linear-gradient(90deg, #e0c07cd8 0%, #5c3727 34%, #24120f 100%)
+                : @linear-gradient(90deg, #24120f 0%, #5c3727 66%, #e0c07cd8 100%);
+        }
+
+        // Subtle sheen as the board rises.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            opacity: root.clamped-lift * 0.3;
+            background: root.spine-right
+                ? @linear-gradient(90deg, #ffe2b040 0%, #ffffff00 24%)
+                : @linear-gradient(90deg, #ffffff00 76%, #ffe2b040 100%);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Welcome page components
+// ---------------------------------------------------------------------------
+
+component ToolCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <string> badge: "";
+    in property <bool> enabled: true;
+    in property <bool> primary: false;
+    callback clicked();
+
+    height: 54px;
+    border-radius: 9px;
+    background: !root.enabled
+        ? #1a202980
+        : (touch.pressed
+            ? #344153
+            : (touch.has-hover
+                ? #2a3545
+                : (root.primary ? #263a52 : #202732)));
+    border-width: 1px;
+    border-color: !root.enabled
+        ? #242b35
+        : (root.primary ? #4f7aa8 : (touch.has-hover ? #435066 : #313a47));
+    clip: true;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+
+            Text {
+                text: root.title;
+                color: root.enabled ? #eef2f7 : #7a8494;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.description;
+                color: root.enabled ? #93a0b3 : #5c6675;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        if root.badge != "" : Rectangle {
+            width: 52px;
+            height: 20px;
+            border-radius: 10px;
+            background: root.primary ? #2d4e70 : #232b36;
+            border-width: 1px;
+            border-color: root.primary ? #5c8dc0 : #364150;
+
+            Text {
+                text: root.badge;
+                color: root.primary ? #d9ebff : #8592a5;
+                font-size: 10px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component RecentRow inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> badge: "";
+    callback clicked();
+
+    height: 46px;
+    border-radius: 9px;
+    background: touch.pressed ? #334052 : (touch.has-hover ? #273140 : #1d242fd0);
+    border-width: 1px;
+    border-color: touch.has-hover ? #445268 : #2c3644;
+    clip: true;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 28px;
+            height: 32px;
+            border-radius: 4px;
+            background: @linear-gradient(145deg, #2a3340 0%, #1a2029 100%);
+            border-width: 1px;
+            border-color: #3d4a5c;
+
+            Text {
+                text: "PDF";
+                color: #d9b374;
+                font-size: 8px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+
+            Text {
+                text: root.title;
+                color: #e9edf4;
+                font-size: 13px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: root.detail;
+                color: #7e8998;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        if root.badge != "" : Rectangle {
+            width: 54px;
+            height: 20px;
+            border-radius: 10px;
+            background: #2b2418;
+            border-width: 1px;
+            border-color: #5e4a27;
+
+            Text {
+                text: root.badge;
+                color: #e2bf7d;
+                font-size: 10px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Main window
 // ---------------------------------------------------------------------------
@@ -407,12 +769,16 @@ export component MainWindow inherits Window {
     in-out property <bool> can-next: false;
     in-out property <bool> is-fullscreen: false;
     in-out property <bool> sound-enabled: true;
+    in-out property <bool> welcome: true;
+    in-out property <[RecentDocument]> recent-documents;
 
     // 0 = top, 1 = left, 2 = right, 3 = bottom, 4 = floating
     in-out property <int> toolbar-position: 0;
     in-out property <bool> show-dock-menu: false;
 
     callback open-clicked();
+    callback open-recent(int);
+    callback home-clicked();
     callback prev-clicked();
     callback next-clicked();
     callback goto-page(string);
@@ -431,6 +797,11 @@ export component MainWindow inherits Window {
                 title: "Open PDF…";
                 shortcut: @keys(Control + O);
                 activated => { root.open-clicked(); }
+            }
+            MenuItem {
+                title: "Home";
+                enabled: !root.welcome;
+                activated => { root.home-clicked(); }
             }
             MenuSeparator { }
             MenuItem {
@@ -579,6 +950,7 @@ export component MainWindow inherits Window {
             // Reader stage (desk + hardcover book)
             // ---------------------------------------------------------------
             stage-area := Rectangle {
+                visible: !root.welcome;
                 x: root.toolbar-position == 1 ? 92px : 0px;
                 y: root.toolbar-position == 0 ? 54px : 0px;
                 width: parent.width - ((root.toolbar-position == 1 || root.toolbar-position == 2) ? 92px : 0px);
@@ -614,7 +986,7 @@ export component MainWindow inherits Window {
                     // -------------------------------------------------------
                     // Hardcover shell
                     // -------------------------------------------------------
-                    cover := Rectangle {
+                    if !root.closed-single : Rectangle {
                         x: -26px;
                         y: -18px;
                         width: parent.width + 52px;
@@ -782,6 +1154,9 @@ export component MainWindow inherits Window {
                         property <float> prev-lift: root.closed-single && root.can-prev && !root.flipping
                             ? Math.max(page.prev-edge-fold, Math.max(page.prev-top-fold, page.prev-bottom-fold))
                             : 0.0;
+                        property <float> closed-lift: root.closed-single
+                            ? Math.max(page.next-lift, page.prev-lift)
+                            : 0.0;
                         property <length> peel-width: root.closed-single
                             ? 0px
                             : 64px * Math.max(self.next-edge-fold, self.prev-edge-fold);
@@ -794,6 +1169,7 @@ export component MainWindow inherits Window {
                         animate prev-top-fold { duration: 150ms; easing: ease-out; }
                         animate prev-bottom-fold { duration: 150ms; easing: ease-out; }
                         animate peel-width { duration: 170ms; easing: ease-out; }
+                        animate closed-lift { duration: 200ms; easing: ease-out; }
 
                         page-content := Rectangle {
                             x: 0px;
@@ -811,16 +1187,6 @@ export component MainWindow inherits Window {
                                 width: 100%;
                                 height: 100%;
                                 background: @linear-gradient(145deg, #716253 0%, #53463a 46%, #372d26 100%);
-                            }
-
-                            // Closed single cover/back cover page.
-                            if root.closed-single : Image {
-                                x: 0px;
-                                y: 0px;
-                                width: 100%;
-                                height: 100%;
-                                source: root.left_page;
-                                image-fit: fill;
                             }
 
                             // Static page bases under the turning sheet.
@@ -900,16 +1266,6 @@ export component MainWindow inherits Window {
                                     ? 1.0
                                     : (root.opening-single ? root.flip-progress : 1.0 - root.flip-progress)) * 0.55;
                                 background: #fff4df;
-                            }
-
-                            // Closed single cover/back-cover framing.
-                            if root.closed-single : CoverFrame {
-                                x: 0px;
-                                y: 0px;
-                                width: 100%;
-                                height: 100%;
-                                back: root.at-back-cover;
-                                spine-right: root.spine-on-right;
                             }
 
                             // -----------------------------------------------
@@ -1347,151 +1703,21 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            // -----------------------------------------------
-                            // Hardcover resting lift cues: a rigid board edge
-                            // rises instead of a paper dog-ear/peel. The free
-                            // edge is on the right for the front cover and on
-                            // the left for the mirrored back cover.
-                            // -----------------------------------------------
-                            if root.closed-single && root.can-next && !root.flipping && page.next-lift > 0.01 : Rectangle {
-                                x: page.width - self.width;
-                                y: 0px;
-                                width: 54px * page.next-lift;
-                                height: 100%;
+                        }
 
-                                // Revealed inside page at the lifted edge.
-                                Rectangle {
-                                    x: parent.width - 16px * page.next-lift;
-                                    y: 0px;
-                                    width: 16px * page.next-lift;
-                                    height: 100%;
-                                    clip: true;
-
-                                    Image {
-                                        x: parent.width - page.unit-width;
-                                        y: 0px;
-                                        width: page.unit-width;
-                                        height: 100%;
-                                        source: root.peek-next-right;
-                                        image-fit: fill;
-                                    }
-
-                                    Rectangle {
-                                        x: 0px;
-                                        y: 0px;
-                                        width: 100%;
-                                        height: 100%;
-                                        background: @linear-gradient(90deg, #00000070 0%, #00000024 52%, #00000000 100%);
-                                    }
-                                }
-
-                                // Raised hardcover board slice with its thick edge.
-                                Rectangle {
-                                    x: 0px;
-                                    y: -3px;
-                                    width: 38px * page.next-lift;
-                                    height: 100%;
-                                    clip: true;
-                                    drop-shadow-color: #000000c0;
-                                    drop-shadow-blur: 10px;
-                                    drop-shadow-offset-y: 6px;
-
-                                    Image {
-                                        x: parent.width - page.unit-width;
-                                        y: 0px;
-                                        width: page.unit-width;
-                                        height: 100%;
-                                        source: root.left-page;
-                                        image-fit: fill;
-                                    }
-
-                                    Rectangle {
-                                        x: parent.width - 4px;
-                                        y: 0px;
-                                        width: 4px;
-                                        height: 100%;
-                                        background: @linear-gradient(90deg, #24120f 0%, #5c3727 48%, #d8b773cc 100%);
-                                    }
-
-                                    Rectangle {
-                                        x: 0px;
-                                        y: 0px;
-                                        width: 100%;
-                                        height: 100%;
-                                        background: @linear-gradient(90deg, #00000052 0%, #00000012 48%, #ffffff24 100%);
-                                    }
-                                }
-                            }
-
-                            if root.closed-single && root.can-prev && !root.flipping && page.prev-lift > 0.01 : Rectangle {
-                                x: 0px;
-                                y: 0px;
-                                width: 54px * page.prev-lift;
-                                height: 100%;
-
-                                // Revealed inside page at the lifted edge.
-                                Rectangle {
-                                    x: 0px;
-                                    y: 0px;
-                                    width: 16px * page.prev-lift;
-                                    height: 100%;
-                                    clip: true;
-
-                                    Image {
-                                        x: 0px;
-                                        y: 0px;
-                                        width: page.unit-width;
-                                        height: 100%;
-                                        source: root.peek-prev-left;
-                                        image-fit: fill;
-                                    }
-
-                                    Rectangle {
-                                        x: 0px;
-                                        y: 0px;
-                                        width: 100%;
-                                        height: 100%;
-                                        background: @linear-gradient(90deg, #00000000 0%, #00000024 48%, #00000070 100%);
-                                    }
-                                }
-
-                                // Raised hardcover board slice with its thick edge.
-                                Rectangle {
-                                    x: 16px * page.prev-lift;
-                                    y: -3px;
-                                    width: 38px * page.prev-lift;
-                                    height: 100%;
-                                    clip: true;
-                                    drop-shadow-color: #000000c0;
-                                    drop-shadow-blur: 10px;
-                                    drop-shadow-offset-y: 6px;
-
-                                    Image {
-                                        x: 0px;
-                                        y: 0px;
-                                        width: page.unit-width;
-                                        height: 100%;
-                                        source: root.left-page;
-                                        image-fit: fill;
-                                    }
-
-                                    Rectangle {
-                                        x: 0px;
-                                        y: 0px;
-                                        width: 4px;
-                                        height: 100%;
-                                        background: @linear-gradient(90deg, #d8b773cc 0%, #5c3727 52%, #24120f 100%);
-                                    }
-
-                                    Rectangle {
-                                        x: 0px;
-                                        y: 0px;
-                                        width: 100%;
-                                        height: 100%;
-                                        background: @linear-gradient(90deg, #ffffff24 0%, #00000012 52%, #00000052 100%);
-                                    }
-                                }
-                            }
+                        // Closed hardcover presentation: separate rigid
+                        // shell over the inside pages. Hovering a corner or
+                        // side edge lifts the board itself around the spine.
+                        if root.closed-single : ClosedHardcover {
+                            x: -26px;
+                            y: -18px;
+                            width: page.width + 52px;
+                            height: page.height + 36px;
+                            cover-page: root.left_page;
+                            inside-page: root.spine-on-right ? root.peek-prev-left : root.peek-next-right;
+                            back: root.at-back-cover;
+                            spine-right: root.spine-on-right;
+                            lift: page.closed-lift;
                         }
 
                         // -----------------------------------------------
@@ -1600,6 +1826,7 @@ export component MainWindow inherits Window {
             // Toolbar (dockable or floating)
             // ---------------------------------------------------------------
             toolbar := Rectangle {
+                visible: !root.welcome;
                 property <bool> vertical: root.toolbar-vertical;
                 property <bool> floating: root.toolbar-floating;
 
@@ -1747,7 +1974,7 @@ export component MainWindow inherits Window {
             // ---------------------------------------------------------------
             // Toolbar position picker
             // ---------------------------------------------------------------
-            if root.show-dock-menu : Rectangle {
+            if root.show-dock-menu && !root.welcome : Rectangle {
                 x: 0px;
                 y: 0px;
                 width: 100%;
@@ -1825,6 +2052,187 @@ export component MainWindow inherits Window {
                             height: 32px;
                             active: root.toolbar-position == 4;
                             clicked => { root.toolbar-position = 4; root.show-dock-menu = false; keys.focus(); }
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // Welcome / home page: tool launcher + recent documents
+            // ---------------------------------------------------------------
+            if root.welcome : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                background: @linear-gradient(160deg, #1b1f27 0%, #12151b 55%, #0a0c10 100%);
+                clip: true;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    background: @radial-gradient(circle, #ffffff10 0%, #ffffff00 60%);
+                }
+
+                VerticalLayout {
+                    padding-left: 28px;
+                    padding-right: 28px;
+                    padding-top: 24px;
+                    padding-bottom: 22px;
+                    spacing: 16px;
+
+                    HorizontalLayout {
+                        spacing: 14px;
+                        cross-axis-alignment: center;
+
+                        Rectangle {
+                            width: 44px;
+                            height: 44px;
+                            border-radius: 11px;
+                            background: @linear-gradient(145deg, #4b2b22 0%, #24120f 100%);
+                            border-width: 1px;
+                            border-color: #c9a45c88;
+
+                            Text {
+                                text: "P";
+                                color: #e3c98c;
+                                font-size: 22px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 1px;
+                            alignment: center;
+
+                            Text {
+                                text: "Pustaka";
+                                color: #f4ede1;
+                                font-size: 28px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: "Native PDF flipbook reader";
+                                color: #9aa3b2;
+                                font-size: 12px;
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: transparent;
+                        }
+
+                        ToolButton {
+                            text: "Open PDF…";
+                            primary: true;
+                            width: 116px;
+                            height: 34px;
+                            clicked => { root.open-clicked(); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 18px;
+                        vertical-stretch: 1;
+
+                        // Tools list (future tools can load their own pages).
+                        Rectangle {
+                            width: 306px;
+                            vertical-stretch: 1;
+                            border-radius: 14px;
+                            background: #151a22ee;
+                            border-width: 1px;
+                            border-color: #2e3643;
+                            clip: true;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                alignment: start;
+
+                                Text {
+                                    text: "Tools";
+                                    color: #c7d1df;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+
+                                ToolCard {
+                                    title: "Flipbook Reader";
+                                    description: "Open a PDF with realistic page turns.";
+                                    badge: "Ready";
+                                    primary: true;
+                                    clicked => { root.open-clicked(); }
+                                }
+                                ToolCard {
+                                    title: "Merge PDF";
+                                    description: "Combine PDFs into one file.";
+                                    badge: "Soon";
+                                    enabled: false;
+                                }
+                                ToolCard {
+                                    title: "Split PDF";
+                                    description: "Extract pages into new files.";
+                                    badge: "Soon";
+                                    enabled: false;
+                                }
+                                ToolCard {
+                                    title: "Compress PDF";
+                                    description: "Reduce file size for sharing.";
+                                    badge: "Soon";
+                                    enabled: false;
+                                }
+                            }
+                        }
+
+                        // Recent documents (sample PDF is always the default).
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            vertical-stretch: 1;
+                            border-radius: 14px;
+                            background: #151a22ee;
+                            border-width: 1px;
+                            border-color: #2e3643;
+                            clip: true;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                alignment: start;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+
+                                    Text {
+                                        text: "Recent documents";
+                                        color: #c7d1df;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        background: transparent;
+                                    }
+                                    Text {
+                                        text: "Click a document to open it";
+                                        color: #6e7888;
+                                        font-size: 11px;
+                                    }
+                                }
+
+                                for doc[idx] in root.recent-documents : RecentRow {
+                                    title: doc.title;
+                                    detail: doc.detail;
+                                    badge: doc.badge;
+                                    clicked => { root.open-recent(idx); }
+                                }
+                            }
                         }
                     }
                 }

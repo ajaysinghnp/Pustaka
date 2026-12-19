@@ -140,3 +140,37 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - Menus, toolbar, and keyboard shortcuts must stay in sync when commands are added.
   - Platform-specific menu ordering/roles can be refined later once packaging is in place.
+
+
+## D-009 — Welcome/home page with tools and recent documents
+
+- **Status:** accepted
+- **Date:** 2026-12-19
+- **Context:** Launching straight into a demo PDF hides the product's broader PDF-tool direction and gives no home for recent files. The app needs an initial screen that can later host additional tools without restructuring the reader.
+- **Decision:** Start the desktop shell on a welcome page with no document open.
+  - The UI exposes `welcome`, a `RecentDocument` model, and `open-recent(index)` / `home-clicked()` callbacks.
+  - The Tools panel lists Flipbook Reader as enabled (triggers **Open PDF**) and Merge/Split/Compress as disabled "Soon" placeholders meant to load their own separate pages later.
+  - The Recent documents panel always lists the embedded sample (`shared/fixtures/demo.pdf`) first as `WelcomeTarget::Demo`, followed by up to four saved recent paths. Clicking a row opens that source; opening any saved file refreshes the recents stored through `RecentFiles`.
+  - **File > Home** closes the current document and returns to the welcome page.
+- **Why:**
+  - Makes the sample PDF one click away while establishing a scalable tool-launcher home.
+  - Keeps the portable core unchanged; recents mapping lives in the desktop shell.
+- **Consequences:**
+  - Startup no longer auto-opens the demo; tests/visual checks that expect a document must open via the recents callback or File > Open.
+  - Future tools can add their own pages and entries to the Tools panel.
+
+## D-010 — Separate closed hardcover shell layer
+
+- **Status:** accepted
+- **Date:** 2026-12-19
+- **Context:** Closed hardcover hover previously animated the printed page image inside a static outer shell, so the hardcover did not feel like one rigid physical board lifting off the pages. Users wanted the whole shell to lift, with pages behaving normally afterward.
+- **Decision:** Render closed front/back covers as two stacked layers inside the page stage:
+  - A bottom inside page block (the next spread page for the front cover, the previous spread page for the back cover) with paper-edge hints sits under the cover footprint.
+  - A dedicated `ClosedHardcover` component renders the rigid board itself — leather base, borders/tooling, spine strip/bands, cover artwork via `CoverFrame`, board-edge thickness strip, sheen, and drop shadow. Its fixed-size artwork is clipped while the board shrinks toward the spine and lifts around the binding on hover (`closed-lift` animated over ~200 ms).
+  - The base shell is hidden in `closed-single`; open spreads and cover-opening/closing turn sheets keep their existing rendering and hit zones.
+- **Why:**
+  - Hover animation moves the actual shell rather than a page inside it, matching a physical hardcover.
+  - Separating "inside pages" from the cover shell leaves page turns after opening unchanged.
+- **Consequences:**
+  - Closed-cover art is composed at a fixed offset inside the board and clipped as the shell moves; new cover chrome must live in `ClosedHardcover`.
+  - Cover-open/close turn sheets remain the existing rigid-board transition and must remain visually continuous with the closed shell footprint.
