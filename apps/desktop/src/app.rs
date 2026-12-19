@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use pustaka_contract::{
     DocumentEngine, DocumentHandle, DocumentSource, PageIndex, PageInfo, PustakaError,
-    ReaderAction, RenderRequest, RenderedPage, Viewport,
+    ReaderAction, ReaderState, RenderRequest, RenderedPage, Viewport,
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{AppPaths, FileDialog, RecentFiles, RfdFileDialog};
@@ -49,6 +49,21 @@ struct FlipState {
     target_page: PageIndex,
     forward: bool,
     started: Instant,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FlipKind {
+    Normal,
+    SingleTurn,
+    OpenCover,
+    CloseCover,
+    OpenBack,
+    CloseBack,
+}
+
+struct ViewImages {
+    left: Image,
+    right: Option<Image>,
 }
 
 struct CachedPage {
@@ -168,29 +183,46 @@ impl AppState {
         Ok(image)
     }
 
-    fn render_spread(
-        &mut self,
-        first_page: PageIndex,
-    ) -> Result<(Image, Option<Image>), PustakaError> {
-        let spread = self
-            .session
-            .as_ref()
-            .map(|session| session.state().spread)
-            .unwrap_or(false);
-        let page_count = self
-            .session
-            .as_ref()
-            .map(|session| session.page_count())
-            .unwrap_or(0);
-
-        let left = self.page_image(first_page)?;
-        let right = if spread && first_page + 1 < page_count {
-            Some(self.page_image(first_page + 1)?)
-        } else {
-            None
+    fn render_visible_pages(&mut self, visible: &[PageIndex]) -> Result<ViewImages, PustakaError> {
+        let Some((&first, rest)) = visible.split_first() else {
+            return Err(PustakaError::PageOutOfRange {
+                page_index: 0,
+                page_count: 0,
+            });
         };
+        let left = self.page_image(first)?;
+        let right = match rest.first() {
+            Some(&second) => Some(self.page_image(second)?),
+            None => None,
+        };
+        Ok(ViewImages { left, right })
+    }
 
-        Ok((left, right))
+    fn peek_image(&mut self, forward: bool) -> Image {
+        let Some(session) = self.session.as_ref().cloned() else {
+            return Image::default();
+        };
+        let state = session.state();
+        if (forward && !state.can_next) || (!forward && !state.can_prev) {
+            return Image::default();
+        }
+        let mut target = session;
+        let action = if forward {
+            ReaderAction::NextPage
+        } else {
+            ReaderAction::PrevPage
+        };
+        let target_state = target.dispatch(action);
+        match self.render_visible_pages(&target_state.visible_pages) {
+            Ok(images) => {
+                if forward {
+                    images.right.unwrap_or(images.left)
+                } else {
+                    images.left
+                }
+            }
+            Err(_) => Image::default(),
+        }
     }
 }
 
@@ -245,10 +277,10 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
 
     ui.set_spread(reader.spread);
 
-    match state.render_spread(reader.current_page) {
-        Ok((left, right)) => {
-            ui.set_left_page(left);
-            ui.set_right_page(right.unwrap_or_default());
+    match state.render_visible_pages(&reader.visible_pages) {
+        Ok(images) => {
+            ui.set_left_page(images.left);
+            ui.set_right_page(images.right.unwrap_or_default());
         }
         Err(error) => {
             state.status = format!("Render error: {error}");
@@ -256,20 +288,45 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     }
 
     if let Some(handle) = state.handle {
-        if let Ok(page_info) = state.engine.page_info(handle, reader.current_page) {
-            let aspect = page_info.aspect_ratio() * if reader.spread { 2.0 } else { 1.0 };
-            ui.set_book_aspect(aspect);
+        let aspect_page = reader
+            .visible_pages
+            .first()
+            .copied()
+            .unwrap_or(reader.current_page);
+        if let Ok(page_info) = state.engine.page_info(handle, aspect_page) {
+            ui.set_book_aspect(page_info.aspect_ratio().clamp(0.05, 20.0));
         }
     }
 
-    ui.set_page_label(format!("{} / {}", reader.current_page + 1, reader.page_count.max(1)).into());
+    let page_label = match reader.visible_pages.as_slice() {
+        [first, second] => format!(
+            "{}-{} / {}",
+            first + 1,
+            second + 1,
+            reader.page_count.max(1)
+        ),
+        _ => format!("{} / {}", reader.current_page + 1, reader.page_count.max(1)),
+    };
+    ui.set_page_label(page_label.into());
     ui.set_page_input((reader.current_page + 1).to_string().into());
     ui.set_can_prev(reader.can_prev);
     ui.set_can_next(reader.can_next);
     ui.set_doc_title(state.title.clone().into());
     ui.set_status_text(state.status.clone().into());
     ui.set_flipping(state.flip.is_some());
+    let last_page = reader.page_count.saturating_sub(1);
+    let at_back = reader.page_count > 1
+        && reader.current_page == last_page
+        && (reader.spread || reader.visible_pages.len() == 1);
     ui.set_at_cover(reader.current_page == 0 && state.flip.is_none());
+    ui.set_at_back_cover(at_back && state.flip.is_none());
+    ui.set_single_turn(false);
+    ui.set_cover_opening(false);
+    ui.set_cover_closing(false);
+    ui.set_back_opening(false);
+    ui.set_back_closing(false);
+    ui.set_peek_next_right(state.peek_image(true));
+    ui.set_peek_prev_left(state.peek_image(false));
     if let Some(flip) = &state.flip {
         ui.set_flip_forward(flip.forward);
     }
@@ -348,15 +405,31 @@ fn goto_page(ui: &MainWindow, state: &mut AppState, text: &str) {
     refresh(ui, state);
 }
 
+fn flip_kind(old: &ReaderState, new: &ReaderState) -> FlipKind {
+    if !old.spread || !new.spread {
+        return FlipKind::Normal;
+    }
+    let old_single = old.visible_pages.len() == 1;
+    let new_single = new.visible_pages.len() == 1;
+    match (old_single, new_single) {
+        (true, true) => FlipKind::SingleTurn,
+        (true, false) if old.current_page == 0 => FlipKind::OpenCover,
+        (true, false) => FlipKind::OpenBack,
+        (false, true) if new.current_page == 0 => FlipKind::CloseCover,
+        (false, true) => FlipKind::CloseBack,
+        _ => FlipKind::Normal,
+    }
+}
+
 fn start_flip(ui: &MainWindow, state: &mut AppState, forward: bool) {
     if state.flip.is_some() {
         return;
     }
 
-    let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
+    let Some(session) = state.session.as_ref().cloned() else {
         return;
     };
-
+    let reader = session.state();
     if forward && !reader.can_next {
         return;
     }
@@ -364,32 +437,37 @@ fn start_flip(ui: &MainWindow, state: &mut AppState, forward: bool) {
         return;
     }
 
-    let step = if reader.spread { 2 } else { 1 };
-    let target = if forward {
-        reader.current_page.saturating_add(step)
+    let mut target_session = session.clone();
+    let target = target_session.dispatch(if forward {
+        ReaderAction::NextPage
     } else {
-        reader.current_page.saturating_sub(step)
-    };
-
-    if target >= reader.page_count {
+        ReaderAction::PrevPage
+    });
+    if target.current_page == reader.current_page && target.visible_pages == reader.visible_pages {
         return;
     }
 
-    let old = state.render_spread(reader.current_page);
-    let new = state.render_spread(target);
+    let old = state.render_visible_pages(&reader.visible_pages);
+    let new = state.render_visible_pages(&target.visible_pages);
 
     match (old, new) {
-        (Ok((old_left, old_right)), Ok((new_left, new_right))) => {
-            ui.set_old_left_page(old_left);
-            ui.set_old_right_page(old_right.unwrap_or_default());
-            ui.set_left_page(new_left);
-            ui.set_right_page(new_right.unwrap_or_default());
+        (Ok(old), Ok(new)) => {
+            let kind = flip_kind(&reader, &target);
+            ui.set_old_left_page(old.left);
+            ui.set_old_right_page(old.right.unwrap_or_default());
+            ui.set_left_page(new.left);
+            ui.set_right_page(new.right.unwrap_or_default());
             ui.set_flip_forward(forward);
             ui.set_flip_progress(0.0);
             ui.set_flipping(true);
+            ui.set_single_turn(kind == FlipKind::SingleTurn);
+            ui.set_cover_opening(kind == FlipKind::OpenCover);
+            ui.set_cover_closing(kind == FlipKind::CloseCover);
+            ui.set_back_opening(kind == FlipKind::OpenBack);
+            ui.set_back_closing(kind == FlipKind::CloseBack);
 
             state.flip = Some(FlipState {
-                target_page: target,
+                target_page: target.current_page,
                 forward,
                 started: Instant::now(),
             });

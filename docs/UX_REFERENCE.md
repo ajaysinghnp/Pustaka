@@ -41,6 +41,21 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
 - Annotations/highlights/bookmarks.
 - Cloud/sync (only if product direction changes).
 
+## Hardcover reading details
+
+- In two-page mode, the first page is shown as a single closed front cover.
+  Turning it opens into the first interior spread; even page counts finish on a
+  single closed back cover with the spine mirrored to the right.
+- A visible center gutter/binding anchors open spreads.
+- While turning, the sheet casts soft shadows on the pages underneath, shows a
+  thin edge-on paper ribbon at the midpoint, and exposes a preview sliver of
+  the page beneath at the outer edge.
+- Hovering any hardcover corner shows a dog-ear fold trigger; hovering an outer
+  side edge lifts a slice of the current page and reveals a sliver of the
+  adjacent page. All triggers are clickable.
+- Closed cover/back-cover states keep the page block slim rather than showing
+  a thick stack of pages behind the cover.
+
 ## UX principles
 
 - Reading comfort first: content is primary, controls are secondary.

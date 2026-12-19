@@ -28,10 +28,12 @@
 
 ### Milestone 3 — Flipbook UX
 - [x] Hardcover book presentation (board, spine, page-stack edges, cover frame).
-- [x] Page-flip animation (forward/backward spine-axis turn with shading; curl
-  mesh and drag polish pending).
-- [x] Corner page-turn interaction (bottom-corner hover dog-ear + click; drag
-  pending).
+- [x] Closed front cover and mirrored back-cover states with spread-aware
+  pagination (single cover -> spreads -> single back cover for even page counts).
+- [x] Page-flip animation (forward/backward spine-axis turn with shading, cast
+  shadows, and paper-edge treatment; curl mesh and drag polish pending).
+- [x] Corner/side page-turn interaction in two-page mode (all four corner hover
+  dog-ears, outer side-edge peel previews + click; drag pending).
 - [x] Dockable toolbar (top/left/right/bottom/floating picker).
 - [x] Page cache for instant revisits (adjacent-page prefetch pending).
 - [ ] Thumbnail strip/panel.

@@ -86,3 +86,17 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Context:** Project is intended as open-source; dependencies must be compatible.
 - **Decision (proposed):** Use permissive-license dependencies where possible (MIT/Apache-2.0/BSD). Confirm PDFium/Slint licensing before coding. Choose project license before first public release.
 - **Consequences:** Dependency review is required during setup.
+
+## D-006 — Hardcover cover/back-cover pagination
+
+- **Status:** accepted
+- **Date:** 2026-12-19
+- **Context:** DearFlip-style reading starts and ends like a physical hardcover book. Spread mode must not show the first page next to an empty slot or leave a thick page stack behind the cover/back cover.
+- **Decision:** Keep cover-aware pagination in the portable `ReaderSession`.
+  - Spread sequence is single front cover (`0`), interior spreads (`1-2`, `3-4`, ...), and for even page counts a single back cover (`last`).
+  - `NextPage`/`PrevPage`/`GoToPage` normalize into this sequence; odd page counts end on a normal spread.
+  - The desktop shell uses one fixed single-page unit width. Cover/back-cover open and close transitions animate a `geometry-factor` between one and two page units, with the spine centered for spreads and mirrored to the right for the closed back cover.
+  - Hover affordances in spread mode cover all four corners and both outer side edges; resting single-page/cover states hide stack strips.
+- **Consequences:**
+  - Other shells can reuse the same pagination semantics but implement geometry with their own renderer.
+  - Very small documents (two pages) transition directly between closed cover and closed back cover.

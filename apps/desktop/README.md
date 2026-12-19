@@ -37,11 +37,16 @@ feature in `pdfium-render = "=0.9.7"`.
 - **Open PDF** via native dialog; real local PDFs load through PDFium.
 - Metadata title/author and page count; encrypted PDFs report a password error.
 - Single-page / two-page spread auto layout (breakpoint 906 logical px).
-- Hardcover book shell with page-stack edges and a framed cover treatment on
-  the first page.
-- Paper-turn flip animation (spine-axis turn with shading) triggered by toolbar
-  buttons, keyboard, or clicking the bottom corners of the page area.
-- Hovering the bottom-right/left corner shows a dog-ear fold trigger.
+- Hardcover book shell with a closed front cover and (for even page counts) a
+  mirrored closed back cover. Spread mode opens from the single cover into
+  spreads (`1-2`, `3-4`, ...), then closes onto the single back cover.
+- Center binding gutter, directional face shading, paper edges, and a slim
+  hardcover frame around the resting page block.
+- Paper-turn flip animation with cast shadows and an edge-on paper ribbon,
+  triggered by toolbar buttons, keyboard, or page-area clicks.
+- Hover triggers in two-page mode: all four hardcover corners show dog-ear
+  folds, and both outer side edges peel back to preview a sliver of the
+  adjacent page.
 - Navigation: next, previous, go-to-page input, Home/End, arrow keys,
   PageUp/PageDown, Space, `F`/`F11` fullscreen, `Esc` exits fullscreen or
   closes the dock picker.

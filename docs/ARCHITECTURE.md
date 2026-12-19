@@ -55,6 +55,9 @@ Owns:
 - Rendering pages to a platform-neutral output (e.g., RGBA bitmap buffer + dimensions/scale).
 - Page cache and prefetch hints.
 - Document session state (current page, zoom, view mode) as pure state (no UI).
+  In spread mode the session owns hardcover pagination: cover alone (`0`),
+  interior spreads (`1-2`, `3-4`, ...), and a single back cover for even page
+  counts. Shells render the pages reported as visible.
 
 Does **not** own:
 - Native file dialogs.

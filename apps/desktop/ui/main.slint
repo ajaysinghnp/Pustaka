@@ -190,6 +190,183 @@ component FoldLeft inherits Rectangle {
     }
 }
 
+component FoldTopRight inherits Rectangle {
+    in property <length> fold-size: 0px;
+
+    width: self.fold-size;
+    height: self.fold-size;
+
+    // Revealed sheet underneath the lifted top-right corner.
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: @linear-gradient(45deg, #6f685d 0%, #cfc7b6 26%, #f5f0e7 100%);
+
+        MoveTo { x: 0; y: 0; }
+        LineTo { x: 100; y: 100; }
+        LineTo { x: 100; y: 0; }
+        Close { }
+    }
+
+    // Shadow cast by the folded flap.
+    Path {
+        x: 2px;
+        y: -2px;
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: #00000038;
+
+        MoveTo { x: 0; y: 0; }
+        LineTo { x: 100; y: 100; }
+        LineTo { x: 0; y: 100; }
+        Close { }
+    }
+
+    // Folded paper flap.
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: @linear-gradient(45deg, #ffffff 0%, #f6f1e7 52%, #d6cdbb 100%);
+        stroke: #ffffffb0;
+        stroke-width: 0.5px;
+
+        MoveTo { x: 0; y: 0; }
+        LineTo { x: 100; y: 100; }
+        LineTo { x: 0; y: 100; }
+        Close { }
+    }
+}
+
+component FoldTopLeft inherits Rectangle {
+    in property <length> fold-size: 0px;
+
+    width: self.fold-size;
+    height: self.fold-size;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: @linear-gradient(315deg, #6f685d 0%, #cfc7b6 26%, #f5f0e7 100%);
+
+        MoveTo { x: 0; y: 0; }
+        LineTo { x: 100; y: 0; }
+        LineTo { x: 0; y: 100; }
+        Close { }
+    }
+
+    Path {
+        x: -2px;
+        y: -2px;
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: #00000038;
+
+        MoveTo { x: 100; y: 100; }
+        LineTo { x: 100; y: 0; }
+        LineTo { x: 0; y: 100; }
+        Close { }
+    }
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: @linear-gradient(315deg, #ffffff 0%, #f6f1e7 52%, #d6cdbb 100%);
+        stroke: #ffffffb0;
+        stroke-width: 0.5px;
+
+        MoveTo { x: 100; y: 100; }
+        LineTo { x: 100; y: 0; }
+        LineTo { x: 0; y: 100; }
+        Close { }
+    }
+}
+
+component EdgeShadow inherits Rectangle {
+    in property <float> strength: 0.0;
+    in property <length> shadow-width: 0px;
+    // true => transparent on the left, darkest on the right edge.
+    in property <bool> dark-right: true;
+
+    width: max(0px, self.shadow-width);
+    height: 100%;
+    opacity: max(0.0, min(1.0, self.strength));
+    background: root.dark-right
+        ? @linear-gradient(90deg, #00000000 0%, #0000001c 24%, #00000066 66%, #0000009c 100%)
+        : @linear-gradient(90deg, #0000009c 0%, #00000066 34%, #0000001c 76%, #00000000 100%);
+}
+
+component CoverFrame inherits Rectangle {
+    in property <bool> back: false;
+    in property <bool> spine-right: false;
+
+    // Soft spine-side falloff.
+    Rectangle {
+        x: root.spine-right ? parent.width - 26px : 0px;
+        y: 0px;
+        width: 26px;
+        height: 100%;
+        background: root.spine-right
+            ? @linear-gradient(90deg, #00000000 0%, #00000066 100%)
+            : @linear-gradient(90deg, #00000066 0%, #00000000 100%);
+    }
+
+    // Tooled border rules.
+    Rectangle {
+        x: 9px;
+        y: 9px;
+        width: parent.width - 18px;
+        height: parent.height - 18px;
+        border-radius: 3px;
+        border-width: 1.5px;
+        border-color: #c9a45c66;
+        background: transparent;
+    }
+
+    Rectangle {
+        x: 15px;
+        y: 15px;
+        width: parent.width - 30px;
+        height: parent.height - 30px;
+        border-radius: 2px;
+        border-width: 0.5px;
+        border-color: #c9a45c33;
+        background: transparent;
+    }
+
+    // Corner tooling accents.
+    Rectangle { x: 22px; y: 22px; width: 14px; height: 1px; background: #c9a45c66; }
+    Rectangle { x: 22px; y: 22px; width: 1px; height: 14px; background: #c9a45c66; }
+    Rectangle { x: parent.width - 36px; y: 22px; width: 14px; height: 1px; background: #c9a45c66; }
+    Rectangle { x: parent.width - 23px; y: 22px; width: 1px; height: 14px; background: #c9a45c66; }
+    Rectangle { x: 22px; y: parent.height - 23px; width: 14px; height: 1px; background: #c9a45c66; }
+    Rectangle { x: 22px; y: parent.height - 36px; width: 1px; height: 14px; background: #c9a45c66; }
+    Rectangle { x: parent.width - 36px; y: parent.height - 23px; width: 14px; height: 1px; background: #c9a45c66; }
+    Rectangle { x: parent.width - 23px; y: parent.height - 36px; width: 1px; height: 14px; background: #c9a45c66; }
+
+    // Gentle directional sheen; back cover is slightly deeper.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: root.back
+            ? @linear-gradient(135deg, #ffffff0a 0%, #ffffff00 38%, #00000038 100%)
+            : @linear-gradient(120deg, #ffffff12 0%, #ffffff00 45%, #00000028 100%);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Main window
 // ---------------------------------------------------------------------------
@@ -206,12 +383,21 @@ export component MainWindow inherits Window {
     in-out property <image> right-page;
     in-out property <image> old-left-page;
     in-out property <image> old-right-page;
+    in-out property <image> peek-next-right;
+    in-out property <image> peek-prev-left;
     in-out property <bool> spread: false;
     in-out property <bool> flipping: false;
     in-out property <float> flip-progress: 0.0;
     in-out property <bool> flip-forward: true;
     in-out property <bool> at-cover: false;
+    in-out property <bool> at-back-cover: false;
+    in-out property <bool> single-turn: false;
+    in-out property <bool> cover-opening: false;
+    in-out property <bool> cover-closing: false;
+    in-out property <bool> back-opening: false;
+    in-out property <bool> back-closing: false;
     in-out property <float> zoom: 1.0;
+    // Single-page aspect ratio; spread geometry is derived from this.
     in-out property <float> book-aspect: 0.7071;
     in-out property <string> page-label: "— / —";
     in-out property <string> doc-title: "Pustaka";
@@ -288,6 +474,24 @@ export component MainWindow inherits Window {
     property <bool> toolbar-vertical: root.toolbar-position == 1 || root.toolbar-position == 2;
     property <bool> toolbar-floating: root.toolbar-position == 4;
 
+    // Book geometry states. A spread-mode document starts and ends on single
+    // hardcover pages; opening/closing transitions expand/shrink the footprint.
+    property <bool> opening-single: root.cover-opening || root.back-opening;
+    property <bool> closing-single: root.cover-closing || root.back-closing;
+    property <bool> single-transition: root.opening-single || root.closing-single;
+    property <bool> closed-single: root.spread && (root.at-cover || root.at-back-cover) && !root.flipping;
+    property <bool> open-spread: root.spread && !root.closed-single && !root.single-transition && !root.single-turn;
+    property <float> geometry-factor: root.opening-single
+        ? 1.0 + root.flip-progress
+        : (root.closing-single ? 2.0 - root.flip-progress : (root.open-spread ? 2.0 : 1.0));
+    property <float> display-aspect: root.book-aspect * root.geometry-factor;
+    property <bool> spine-on-right: root.spread && (
+        root.back-opening
+        || root.back-closing
+        || (!root.flipping && root.at-back-cover)
+        || (root.single-turn && (root.flip-forward ? root.flip-progress >= 0.5 : root.flip-progress < 0.5))
+    );
+
     VerticalLayout {
         spacing: 0px;
 
@@ -318,8 +522,16 @@ export component MainWindow inherits Window {
                 }
 
                 book := Rectangle {
-                    width: max(0px, min(stage-area.width - 120px, (stage-area.height - stage-area.bottom-reserve - 84px) * root.book-aspect)) * root.zoom;
-                    height: max(0px, min(stage-area.height - stage-area.bottom-reserve - 84px, (stage-area.width - 120px) / root.book-aspect)) * root.zoom;
+                    property <float> layout-factor: root.spread ? 2.0 : 1.0;
+                    property <length> unit-height: max(
+                        0px,
+                        min(
+                            stage-area.height - stage-area.bottom-reserve - 84px,
+                            (stage-area.width - 120px) / (root.book-aspect * self.layout-factor)
+                        )
+                    ) * root.zoom;
+                    width: self.unit-height * root.book-aspect * root.geometry-factor;
+                    height: self.unit-height;
                     x: (stage-area.width - self.width) / 2;
                     y: (stage-area.height - stage-area.bottom-reserve - self.height) / 2;
                     background: transparent;
@@ -352,8 +564,18 @@ export component MainWindow inherits Window {
                             background: transparent;
                         }
 
-                        // Spine strip on the left edge.
-                        Rectangle {
+                        // Recessed centered spine groove when the book is open.
+                        if root.open-spread : Rectangle {
+                            x: parent.width / 2 - 5px;
+                            y: 0px;
+                            width: 10px;
+                            height: 100%;
+                            background: @linear-gradient(90deg, #00000000 0%, #180c09b8 42%, #0d0605d8 50%, #5a3528aa 66%, #00000000 100%);
+                        }
+
+                        // Spine strip: left edge for the front cover, mirrored
+                        // to the right edge when the closed back cover faces up.
+                        if !root.spine-on-right : Rectangle {
                             x: 0px;
                             y: 0px;
                             width: 17px;
@@ -362,277 +584,758 @@ export component MainWindow inherits Window {
                             border-bottom-left-radius: 11px;
                             background: @linear-gradient(90deg, #160b09 0%, #2d1813 55%, #4b2b22 100%);
                         }
+                        if root.spine-on-right : Rectangle {
+                            x: parent.width - 17px;
+                            y: 0px;
+                            width: 17px;
+                            height: 100%;
+                            border-top-right-radius: 11px;
+                            border-bottom-right-radius: 11px;
+                            background: @linear-gradient(90deg, #4b2b22 0%, #2d1813 45%, #160b09 100%);
+                        }
 
                         // Raised spine bands.
-                        Rectangle { x: 0px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
-                        Rectangle { x: 0px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
-                        Rectangle { x: 0px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
-                        Rectangle { x: 0px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
-                    }
-
-                    // Page block edges visible around the open pages.
-                    Rectangle {
-                        x: -10px;
-                        y: 4px;
-                        width: parent.width + 20px;
-                        height: parent.height + 6px;
-                        border-radius: 4px;
-                        background: #8b8476;
-                    }
-                    Rectangle {
-                        x: -8px;
-                        y: 2px;
-                        width: parent.width + 16px;
-                        height: parent.height + 4px;
-                        border-radius: 3px;
-                        background: #d7cfbf;
-                    }
-                    Rectangle {
-                        x: -5px;
-                        y: 1px;
-                        width: parent.width + 10px;
-                        height: parent.height + 2px;
-                        border-radius: 3px;
-                        background: #f2ecdf;
+                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
+                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
+                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
+                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
+                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
+                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
+                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
+                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
                     }
 
                     // -------------------------------------------------------
-                    // Pages and turning sheet
+                    // Page block edges (thin strips only on the sides that
+                    // actually hold pages; closed covers stay slim).
                     // -------------------------------------------------------
                     page := Rectangle {
                         x: 0px;
                         y: 0px;
                         width: 100%;
                         height: 100%;
-                        border-radius: 3px;
-                        background: #0c0d10;
-                        clip: true;
+                        background: transparent;
 
-                        property <float> sheet-scale: root.flip-progress < 0.5
-                            ? max(0.001, 1.0 - 2.0 * root.flip-progress)
-                            : max(0.001, 2.0 * root.flip-progress - 1.0);
-                        property <length> half-width: page.width / 2;
-                        property <length> sheet-width: (root.spread ? page.width / 2 : page.width) * page.sheet-scale;
+                        property <angle> flip-angle: root.flip-progress * 180deg;
+                        property <float> turn-cos: Math.cos(self.flip-angle);
+                        property <float> lift: Math.sin(self.flip-angle);
+                        property <float> turn: Math.abs(self.turn-cos);
+                        property <length> unit-width: page.height * root.book-aspect;
+                        property <length> spine-x: root.cover-opening
+                            ? root.flip-progress * page.unit-width
+                            : (root.cover-closing
+                                ? (1.0 - root.flip-progress) * page.unit-width
+                                : ((root.back-opening || root.back-closing || root.open-spread) ? page.unit-width : 0px));
+                        property <length> sheet-width: page.unit-width * page.turn;
+                        property <length> sheet-height: page.height * (1.0 + 0.022 * page.lift);
+                        property <length> sheet-y: (page.height - page.sheet-height) / 2;
+                        property <float> face-shade: 0.08 + page.lift * 0.62;
+                        property <length> shadow-width: page.unit-width * 0.36 * page.lift;
+                        property <length> left-stack-depth: (!root.spread || root.closed-single)
+                            ? 0px
+                            : (root.open-spread
+                                ? (root.can-prev ? 6px : 0px)
+                                : (root.single-transition ? 6px * (root.opening-single ? root.flip-progress : 1.0 - root.flip-progress) : 0px));
+                        property <length> right-stack-depth: (!root.spread || root.closed-single)
+                            ? 0px
+                            : (root.open-spread
+                                ? (root.can-next ? 6px : 0px)
+                                : (root.single-transition ? 6px * (root.opening-single ? root.flip-progress : 1.0 - root.flip-progress) : 0px));
+
+                        property <bool> show-front-face: root.flipping && root.flip-progress < 0.5;
+                        property <bool> show-back-face: root.flipping && root.flip-progress >= 0.5;
                         property <length> front-x: root.spread
-                            ? (root.flip-forward ? page.half-width : page.half-width - page.sheet-width)
+                            ? (root.opening-single
+                                ? (root.cover-opening ? page.spine-x : page.spine-x - page.sheet-width)
+                                : (root.closing-single
+                                    ? (root.cover-closing ? page.spine-x - page.sheet-width : page.spine-x)
+                                    : (root.flip-forward ? page.spine-x : page.spine-x - page.sheet-width)))
                             : 0px;
+                        property <bool> front-on-left: root.spread && (
+                            root.cover-closing
+                            || (root.back-opening)
+                            || (root.open-spread && !root.flip-forward)
+                        );
+                        property <image> front-image: root.opening-single || root.single-turn
+                            ? root.old-left-page
+                            : (root.closing-single
+                                ? (root.cover-closing ? root.old-left-page : root.old-right-page)
+                                : (root.spread && root.flip-forward ? root.old-right-page : root.old-left-page));
                         property <length> back-x: root.spread
-                            ? (root.flip-forward ? page.half-width - page.sheet-width : page.half-width)
+                            ? (root.single-turn
+                                ? 0px
+                                : (root.opening-single
+                                    ? (root.cover-opening ? page.spine-x - page.sheet-width : page.spine-x)
+                                    : (root.closing-single
+                                        ? (root.cover-closing ? page.spine-x : page.spine-x - page.sheet-width)
+                                        : (root.flip-forward ? page.spine-x - page.sheet-width : page.spine-x))))
                             : 0px;
-                        property <image> front-image: root.spread && root.flip-forward
-                            ? root.old-right-page
-                            : root.old-left-page;
-                        property <image> back-image: root.spread
-                            ? (root.flip-forward ? root.left-page : root.right-page)
-                            : root.left-page;
-                        property <bool> front-on-left: root.spread && !root.flip-forward;
-                        property <bool> back-on-left: root.spread && root.flip-forward;
-                        property <length> corner-reach: min(160px, max(82px, page.width * 0.2));
-                        property <length> corner-reach-height: min(180px, max(90px, page.height * 0.18));
-                        property <length> corner-size: min(42px, max(22px, min(page.width, page.height) * 0.05));
-                        property <float> next-fold: next-corner.has-hover && root.can-next && !root.flipping ? 1.0 : 0.0;
-                        property <float> prev-fold: prev-corner.has-hover && root.can-prev && !root.flipping ? 1.0 : 0.0;
+                        property <bool> back-on-left: root.spread && (
+                            root.cover-opening
+                            || root.back-closing
+                            || (root.open-spread && root.flip-forward)
+                        );
+                        property <image> back-image: root.opening-single || root.single-turn
+                            ? (root.opening-single && root.back-opening ? root.right-page : root.left-page)
+                            : (root.closing-single
+                                ? root.left-page
+                                : (root.spread ? (root.flip-forward ? root.left-page : root.right-page) : root.left-page));
 
-                        animate next-fold { duration: 150ms; easing: ease-out; }
-                        animate prev-fold { duration: 150ms; easing: ease-out; }
+                        // Hover affordances.
+                        property <length> corner-reach: min(190px, max(98px, page.unit-width * 0.26));
+                        property <length> corner-reach-height: min(220px, max(112px, page.height * 0.22));
+                        property <length> edge-reach: min(58px, max(30px, page.unit-width * 0.075));
+                        property <length> corner-size: min(46px, max(24px, min(page.unit-width, page.height) * 0.055));
+                        property <float> next-edge-fold: next-edge-zone.has-hover
+                            && !next-top-corner.has-hover && !next-bottom-corner.has-hover
+                            && root.can-next && !root.flipping ? 1.0 : 0.0;
+                        property <float> prev-edge-fold: prev-edge-zone.has-hover
+                            && !prev-top-corner.has-hover && !prev-bottom-corner.has-hover
+                            && root.can-prev && !root.flipping ? 1.0 : 0.0;
+                        property <float> next-top-fold: next-top-corner.has-hover && root.can-next && !root.flipping ? 1.0 : 0.0;
+                        property <float> next-bottom-fold: next-bottom-corner.has-hover && root.can-next && !root.flipping ? 1.0 : 0.0;
+                        property <float> prev-top-fold: prev-top-corner.has-hover && root.can-prev && !root.flipping ? 1.0 : 0.0;
+                        property <float> prev-bottom-fold: prev-bottom-corner.has-hover && root.can-prev && !root.flipping ? 1.0 : 0.0;
+                        property <length> peel-width: 64px * Math.max(self.next-edge-fold, self.prev-edge-fold);
+                        property <length> peel-slice-width: self.peel-width * 0.44;
 
-                        // Static pages under the turning sheet.
-                        left-base := Image {
+                        animate next-edge-fold { duration: 170ms; easing: ease-out; }
+                        animate prev-edge-fold { duration: 170ms; easing: ease-out; }
+                        animate next-top-fold { duration: 150ms; easing: ease-out; }
+                        animate next-bottom-fold { duration: 150ms; easing: ease-out; }
+                        animate prev-top-fold { duration: 150ms; easing: ease-out; }
+                        animate prev-bottom-fold { duration: 150ms; easing: ease-out; }
+                        animate peel-width { duration: 170ms; easing: ease-out; }
+
+                        page-content := Rectangle {
                             x: 0px;
                             y: 0px;
-                            width: root.spread ? page.half-width : page.width;
-                            height: page.height;
-                            source: root.flipping && root.spread && root.flip-forward
-                                ? root.old-left-page
-                                : root.left-page;
-                            image-fit: fill;
-                        }
-
-                        right-base := Image {
-                            x: page.half-width;
-                            y: 0px;
-                            width: page.half-width;
-                            height: page.height;
-                            source: root.flipping && root.spread && !root.flip-forward
-                                ? root.old-right-page
-                                : root.right-page;
-                            image-fit: fill;
-                            visible: root.spread;
-                        }
-
-                        // Gutter shading between the two pages.
-                        if root.spread : Rectangle {
-                            x: page.half-width - 16px;
-                            y: 0px;
-                            width: 32px;
+                            width: 100%;
                             height: 100%;
-                            background: @linear-gradient(90deg, #00000000 0%, #00000042 50%, #00000000 100%);
-                        }
-
-                        // Shadow cast on the revealed page while the sheet lifts.
-                        if root.flipping && root.spread && root.flip-forward : Rectangle {
-                            x: page.half-width;
-                            y: 0px;
-                            width: page.half-width * 0.38;
-                            height: 100%;
-                            opacity: (1.0 - page.sheet-scale) * 0.6;
-                            background: @linear-gradient(90deg, #00000070 0%, #00000000 100%);
-                        }
-                        if root.flipping && root.spread && !root.flip-forward : Rectangle {
-                            x: page.half-width - page.half-width * 0.38;
-                            y: 0px;
-                            width: page.half-width * 0.38;
-                            height: 100%;
-                            opacity: (1.0 - page.sheet-scale) * 0.6;
-                            background: @linear-gradient(90deg, #00000000 0%, #00000070 100%);
-                        }
-                        if root.flipping && !root.spread : Rectangle {
-                            x: 0px;
-                            y: 0px;
-                            width: page.width * 0.32;
-                            height: 100%;
-                            opacity: (1.0 - page.sheet-scale) * 0.6;
-                            background: @linear-gradient(90deg, #00000070 0%, #00000000 100%);
-                        }
-
-                        // Front face of the turning sheet.
-                        if root.flipping && root.flip-progress < 0.5 : Rectangle {
-                            x: page.front-x;
-                            y: 0px;
-                            width: page.sheet-width;
-                            height: page.height;
                             clip: true;
+                            background: #0c0d10;
 
-                            Image {
+                            // Endpaper / inside-cover backdrop used by cover
+                            // opening and closing transitions.
+                            if root.single-transition : Rectangle {
                                 x: 0px;
                                 y: 0px;
                                 width: 100%;
                                 height: 100%;
-                                source: page.front-image;
+                                background: @linear-gradient(145deg, #716253 0%, #53463a 46%, #372d26 100%);
+                            }
+
+                            // Closed single cover/back cover page.
+                            if root.closed-single : Image {
+                                x: 0px;
+                                y: 0px;
+                                width: 100%;
+                                height: 100%;
+                                source: root.left_page;
                                 image-fit: fill;
                             }
 
-                            Rectangle {
+                            // Static page bases under the turning sheet.
+                            if !root.closed-single && !root.opening-single && !root.closing-single : Image {
                                 x: 0px;
                                 y: 0px;
-                                width: 100%;
+                                width: root.open-spread ? page.unit-width : page.width;
                                 height: 100%;
-                                opacity: 0.08 + (1.0 - page.sheet-scale) * 0.55;
-                                background: page.front-on-left
-                                    ? @linear-gradient(90deg, #ffffff18 0%, #00000012 62%, #00000070 100%)
-                                    : @linear-gradient(90deg, #00000070 0%, #00000012 38%, #ffffff18 100%);
-                            }
-                        }
-
-                        // Back face of the turning sheet.
-                        if root.flipping && root.flip-progress >= 0.5 : Rectangle {
-                            x: page.back-x;
-                            y: 0px;
-                            width: page.sheet-width;
-                            height: page.height;
-                            clip: true;
-
-                            Image {
-                                x: 0px;
-                                y: 0px;
-                                width: 100%;
-                                height: 100%;
-                                source: page.back-image;
+                                source: root.flipping && root.flip-forward && root.spread
+                                    ? root.old-left-page
+                                    : root.left_page;
                                 image-fit: fill;
                             }
 
-                            Rectangle {
+                            // Left page base for mirrored back-cover opening.
+                            if root.back-opening : Image {
+                                x: 0px;
+                                y: 0px;
+                                width: page.unit-width;
+                                height: 100%;
+                                source: root.left_page;
+                                image-fit: fill;
+                            }
+
+                            // Left page base for mirrored back-cover closing.
+                            if root.back-closing : Image {
+                                x: 0px;
+                                y: 0px;
+                                width: page.unit-width;
+                                height: 100%;
+                                source: root.old-left-page;
+                                image-fit: fill;
+                            }
+
+                            // Right-hand slot base (target right on opening,
+                            // old right on closing, normal next/old spread).
+                            if root.open-spread || root.cover-opening || root.cover-closing : Image {
+                                x: page.spine-x;
+                                y: 0px;
+                                width: page.unit-width;
+                                height: 100%;
+                                source: root.cover-opening
+                                    ? root.right-page
+                                    : (root.cover-closing
+                                        ? root.old-right-page
+                                        : (root.flipping && !root.flip-forward ? root.old-right-page : root.right-page));
+                                image-fit: fill;
+                            }
+
+                            // Center binding / gutter between the open pages.
+                            if root.open-spread || root.single-transition : Rectangle {
+                                x: page.spine-x - 28px;
+                                y: 0px;
+                                width: 56px;
+                                height: 100%;
+                                opacity: root.open-spread
+                                    ? 1.0
+                                    : (root.opening-single ? root.flip-progress : 1.0 - root.flip-progress);
+                                background: @linear-gradient(90deg, #00000000 0%, #00000026 38%, #00000058 50%, #00000026 62%, #00000000 100%);
+                            }
+                            if root.open-spread || root.single-transition : Rectangle {
+                                x: page.spine-x - 1.25px;
+                                y: 0px;
+                                width: 2.5px;
+                                height: 100%;
+                                opacity: root.open-spread
+                                    ? 1.0
+                                    : (root.opening-single ? root.flip-progress : 1.0 - root.flip-progress);
+                                background: @linear-gradient(90deg, #1a120e99 0%, #0b0706cc 48%, #ffffff26 100%);
+                            }
+                            if root.open-spread || root.single-transition : Rectangle {
+                                x: page.spine-x + 2px;
+                                y: 0px;
+                                width: 1px;
+                                height: 100%;
+                                opacity: (root.open-spread
+                                    ? 1.0
+                                    : (root.opening-single ? root.flip-progress : 1.0 - root.flip-progress)) * 0.55;
+                                background: #fff4df;
+                            }
+
+                            // Closed single cover/back-cover framing.
+                            if root.closed-single : CoverFrame {
                                 x: 0px;
                                 y: 0px;
                                 width: 100%;
                                 height: 100%;
-                                opacity: 0.08 + (1.0 - page.sheet-scale) * 0.55;
-                                background: page.back-on-left
-                                    ? @linear-gradient(90deg, #ffffff18 0%, #00000012 62%, #00000070 100%)
-                                    : @linear-gradient(90deg, #00000070 0%, #00000012 38%, #ffffff18 100%);
+                                back: root.at-back-cover;
+                                spine-right: root.spine-on-right;
                             }
-                        }
 
-                        // Hardcover treatment for the first page.
-                        if root.at-cover && !root.flipping : Rectangle {
-                            x: 0px;
-                            y: 0px;
-                            width: root.spread ? page.half-width : page.width;
-                            height: 100%;
+                            // -----------------------------------------------
+                            // Cast shadows on pages beneath the turning sheet
+                            // -----------------------------------------------
+                            if root.flipping && root.open-spread && root.flip-forward && root.flip-progress < 0.5 : EdgeShadow {
+                                x: page.spine-x + page.sheet-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.78;
+                                dark-right: false;
+                            }
+                            if root.flipping && root.open-spread && root.flip-forward && root.flip-progress >= 0.5 : EdgeShadow {
+                                x: page.spine-x - page.sheet-width - page.shadow-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.78;
+                                dark-right: true;
+                            }
+                            if root.flipping && root.open-spread && !root.flip-forward && root.flip-progress < 0.5 : EdgeShadow {
+                                x: page.spine-x - page.sheet-width - page.shadow-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.78;
+                                dark-right: true;
+                            }
+                            if root.flipping && root.open-spread && !root.flip-forward && root.flip-progress >= 0.5 : EdgeShadow {
+                                x: page.spine-x + page.sheet-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.78;
+                                dark-right: false;
+                            }
 
-                            Rectangle {
+                            if root.flipping && root.opening-single && root.flip-progress < 0.5 && root.cover-opening : EdgeShadow {
+                                x: page.spine-x + page.sheet-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.72;
+                                dark-right: false;
+                            }
+                            if root.flipping && root.opening-single && root.flip-progress < 0.5 && root.back-opening : EdgeShadow {
+                                x: page.spine-x - page.sheet-width - page.shadow-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.72;
+                                dark-right: true;
+                            }
+                            if root.flipping && root.opening-single && root.flip-progress >= 0.5 && root.cover-opening : EdgeShadow {
+                                x: page.spine-x - page.sheet-width - page.shadow-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.72;
+                                dark-right: true;
+                            }
+                            if root.flipping && root.opening-single && root.flip-progress >= 0.5 && root.cover-opening : EdgeShadow {
+                                x: page.spine-x;
+                                shadow-width: page.shadow-width * 0.58;
+                                strength: page.lift * 0.48;
+                                dark-right: false;
+                            }
+                            if root.flipping && root.opening-single && root.flip-progress >= 0.5 && root.back-opening : EdgeShadow {
+                                x: page.spine-x + page.sheet-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.72;
+                                dark-right: false;
+                            }
+                            if root.flipping && root.opening-single && root.flip-progress >= 0.5 && root.back-opening : EdgeShadow {
+                                x: page.spine-x - page.shadow-width * 0.58;
+                                shadow-width: page.shadow-width * 0.58;
+                                strength: page.lift * 0.48;
+                                dark-right: true;
+                            }
+
+                            if root.flipping && root.closing-single && root.flip-progress < 0.5 && root.cover-closing : EdgeShadow {
+                                x: page.spine-x - page.sheet-width - page.shadow-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.72;
+                                dark-right: true;
+                            }
+                            if root.flipping && root.closing-single && root.flip-progress < 0.5 && root.back-closing : EdgeShadow {
+                                x: page.spine-x + page.sheet-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.72;
+                                dark-right: false;
+                            }
+                            if root.flipping && root.closing-single && root.flip-progress >= 0.5 && root.cover-closing : EdgeShadow {
+                                x: page.spine-x + page.sheet-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.72;
+                                dark-right: false;
+                            }
+                            if root.flipping && root.closing-single && root.flip-progress >= 0.5 && root.back-closing : EdgeShadow {
+                                x: page.spine-x - page.sheet-width - page.shadow-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.72;
+                                dark-right: true;
+                            }
+                            if root.flipping && (!root.spread || root.single-turn) : EdgeShadow {
+                                x: page.sheet-width;
+                                shadow-width: page.shadow-width;
+                                strength: page.lift * 0.72;
+                                dark-right: false;
+                            }
+
+                            // -----------------------------------------------
+                            // Turning sheet: front face (lift) then back face
+                            // -----------------------------------------------
+                            if page.show-front-face : Rectangle {
+                                x: page.front-x;
+                                y: page.sheet-y;
+                                width: page.sheet-width;
+                                height: page.sheet-height;
+                                clip: true;
+                                drop-shadow-color: #00000070;
+                                drop-shadow-blur: 9px;
+                                drop-shadow-offset-y: 4px;
+
+                                Image {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    source: page.front-image;
+                                    image-fit: fill;
+                                }
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    opacity: page.face-shade;
+                                    background: page.front-on-left
+                                        ? @linear-gradient(90deg, #ffffff26 0%, #ffffff10 14%, #00000010 46%, #00000066 82%, #000000aa 100%)
+                                        : @linear-gradient(90deg, #000000aa 0%, #00000066 18%, #00000010 54%, #ffffff10 86%, #ffffff26 100%);
+                                }
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    opacity: 0.14 + page.lift * 0.32;
+                                    background: @linear-gradient(180deg, #00000030 0%, #00000000 12%, #00000000 88%, #0000003a 100%);
+                                }
+
+                                Rectangle {
+                                    x: page.front-on-left ? 0px : parent.width - 2px;
+                                    y: 0px;
+                                    width: 2px;
+                                    height: 100%;
+                                    opacity: 0.32 + page.lift * 0.45;
+                                    background: #fff6e6b8;
+                                }
+
+                                if root.cover-opening : CoverFrame {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    back: false;
+                                    spine-right: false;
+                                }
+                                if root.back-opening : CoverFrame {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    back: true;
+                                    spine-right: true;
+                                }
+                                if root.single-turn : CoverFrame {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    back: !root.flip-forward;
+                                    spine-right: !root.flip-forward;
+                                }
+                            }
+
+                            if page.show-back-face : Rectangle {
+                                x: page.back-x;
+                                y: page.sheet-y;
+                                width: page.sheet-width;
+                                height: page.sheet-height;
+                                clip: true;
+                                drop-shadow-color: #00000070;
+                                drop-shadow-blur: 9px;
+                                drop-shadow-offset-y: 4px;
+
+                                Image {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    source: page.back-image;
+                                    image-fit: fill;
+                                }
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    opacity: page.face-shade;
+                                    background: page.back-on-left
+                                        ? @linear-gradient(90deg, #ffffff26 0%, #ffffff10 14%, #00000010 46%, #00000066 82%, #000000aa 100%)
+                                        : @linear-gradient(90deg, #000000aa 0%, #00000066 18%, #00000010 54%, #ffffff10 86%, #ffffff26 100%);
+                                }
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    opacity: 0.14 + page.lift * 0.32;
+                                    background: @linear-gradient(180deg, #00000030 0%, #00000000 12%, #00000000 88%, #0000003a 100%);
+                                }
+
+                                Rectangle {
+                                    x: page.back-on-left ? 0px : parent.width - 2px;
+                                    y: 0px;
+                                    width: 2px;
+                                    height: 100%;
+                                    opacity: 0.32 + page.lift * 0.45;
+                                    background: #fff6e6b8;
+                                }
+
+                                if root.cover-closing : CoverFrame {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    back: false;
+                                    spine-right: false;
+                                }
+                                if root.back-closing : CoverFrame {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    back: true;
+                                    spine-right: true;
+                                }
+                                if root.single-turn : CoverFrame {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    back: root.flip-forward;
+                                    spine-right: root.flip-forward;
+                                }
+                            }
+
+                            // Thin paper edge visible edge-on at the midpoint.
+                            if root.flipping : Rectangle {
+                                x: page.spine-x - 3px;
+                                y: page.sheet-y;
+                                width: 6px;
+                                height: page.sheet-height;
+                                opacity: Math.pow(Math.max(0.0, page.lift), 4);
+                                border-radius: 1px;
+                                background: @linear-gradient(90deg, #6d6457 0%, #f8f1e4 36%, #c6b9a6 66%, #574e43 100%);
+                            }
+
+                            // -----------------------------------------------
+                            // Page-turn fold hints (all four corners)
+                            // -----------------------------------------------
+                            if root.can-next && !root.flipping && page.next-top-fold > 0.01 : FoldTopRight {
+                                x: page.width - self.width;
+                                y: 0px;
+                                fold-size: page.corner-size * page.next-top-fold;
+                            }
+                            if root.can-next && !root.flipping && page.next-bottom-fold > 0.01 : FoldRight {
+                                x: page.width - self.width;
+                                y: page.height - self.height;
+                                fold-size: page.corner-size * page.next-bottom-fold;
+                            }
+                            if root.can-prev && !root.flipping && page.prev-top-fold > 0.01 : FoldTopLeft {
                                 x: 0px;
                                 y: 0px;
-                                width: 24px;
+                                fold-size: page.corner-size * page.prev-top-fold;
+                            }
+                            if root.can-prev && !root.flipping && page.prev-bottom-fold > 0.01 : FoldLeft {
+                                x: 0px;
+                                y: page.height - self.height;
+                                fold-size: page.corner-size * page.prev-bottom-fold;
+                            }
+
+                            // -----------------------------------------------
+                            // Side-edge lift previews: reveal a sliver of the
+                            // next/previous page beneath the lifted page edge.
+                            // -----------------------------------------------
+                            if root.can-next && !root.flipping && page.next-edge-fold > 0.01 : Rectangle {
+                                x: page.width - page.peel-width;
+                                y: 0px;
+                                width: page.peel-width;
                                 height: 100%;
-                                background: @linear-gradient(90deg, #00000060 0%, #00000000 100%);
+                                clip: true;
+
+                                // Sliver of the page that will sit underneath.
+                                Image {
+                                    x: parent.width - page.unit-width;
+                                    y: 0px;
+                                    width: page.unit-width;
+                                    height: 100%;
+                                    source: root.peek-next-right;
+                                    image-fit: fill;
+                                }
+
+                                // Shadow between lifted slice and revealed page.
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    background: @linear-gradient(90deg, #00000070 0%, #00000030 28%, #00000000 78%);
+                                }
+
+                                // Lifted outer slice of the current page.
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: page.peel-slice-width;
+                                    height: 100%;
+                                    clip: true;
+                                    drop-shadow-color: #00000090;
+                                    drop-shadow-blur: 8px;
+                                    drop-shadow-offset-x: 4px;
+
+                                    Image {
+                                        x: parent.width - page.unit-width;
+                                        y: 0px;
+                                        width: page.unit-width;
+                                        height: 100%;
+                                        source: root.open-spread ? root.right-page : root.left-page;
+                                        image-fit: fill;
+                                    }
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 100%;
+                                        height: 100%;
+                                        background: @linear-gradient(90deg, #00000038 0%, #00000012 44%, #ffffff30 100%);
+                                    }
+                                }
+
+                                Rectangle {
+                                    x: page.peel-slice-width - 1px;
+                                    y: 0px;
+                                    width: 1px;
+                                    height: 100%;
+                                    background: #fff6e6cc;
+                                }
                             }
 
-                            Rectangle {
-                                x: 9px;
-                                y: 9px;
-                                width: parent.width - 18px;
-                                height: parent.height - 18px;
-                                border-radius: 3px;
-                                border-width: 1.5px;
-                                border-color: #c9a45c66;
-                                background: transparent;
-                            }
-
-                            Rectangle {
-                                x: 15px;
-                                y: 15px;
-                                width: parent.width - 30px;
-                                height: parent.height - 30px;
-                                border-radius: 2px;
-                                border-width: 0.5px;
-                                border-color: #c9a45c33;
-                                background: transparent;
-                            }
-
-                            Rectangle {
+                            if root.can-prev && !root.flipping && page.prev-edge-fold > 0.01 : Rectangle {
                                 x: 0px;
                                 y: 0px;
-                                width: 100%;
+                                width: page.peel-width;
                                 height: 100%;
-                                background: @linear-gradient(120deg, #ffffff10 0%, #ffffff00 45%, #00000028 100%);
+                                clip: true;
+
+                                // Sliver of the previous page underneath.
+                                Image {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: page.unit-width;
+                                    height: 100%;
+                                    source: root.peek-prev-left;
+                                    image-fit: fill;
+                                }
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 100%;
+                                    height: 100%;
+                                    background: @linear-gradient(90deg, #00000000 22%, #00000030 72%, #00000070 100%);
+                                }
+
+                                // Lifted outer slice of the current left page.
+                                Rectangle {
+                                    x: parent.width - page.peel-slice-width;
+                                    y: 0px;
+                                    width: page.peel-slice-width;
+                                    height: 100%;
+                                    clip: true;
+                                    drop-shadow-color: #00000090;
+                                    drop-shadow-blur: 8px;
+                                    drop-shadow-offset-x: -4px;
+
+                                    Image {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: page.unit-width;
+                                        height: 100%;
+                                        source: root.left-page;
+                                        image-fit: fill;
+                                    }
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 100%;
+                                        height: 100%;
+                                        background: @linear-gradient(90deg, #ffffff30 0%, #00000012 56%, #00000038 100%);
+                                    }
+                                }
+
+                                Rectangle {
+                                    x: parent.width - page.peel-slice-width;
+                                    y: 0px;
+                                    width: 1px;
+                                    height: 100%;
+                                    background: #fff6e6cc;
+                                }
                             }
                         }
 
-                        // ---------------------------------------------------
-                        // Corner fold hover targets
-                        // ---------------------------------------------------
-                        if root.can-next && !root.flipping && page.next-fold > 0.01 : FoldRight {
-                            x: page.width - self.width;
-                            y: page.height - self.height;
-                            fold-size: page.corner-size * page.next-fold;
-                        }
-
-                        if root.can-prev && !root.flipping && page.prev-fold > 0.01 : FoldLeft {
-                            x: 0px;
-                            y: page.height - self.height;
-                            fold-size: page.corner-size * page.prev-fold;
-                        }
-
-                        next-corner := TouchArea {
-                            x: page.width - page.corner-reach;
-                            y: page.height - page.corner-reach-height;
-                            width: page.corner-reach;
-                            height: page.corner-reach-height;
+                        // -----------------------------------------------
+                        // Hit targets: four hardcover corners + both outer
+                        // side edges. They extend over the board overhang so
+                        // open-spread hardcover corners respond too.
+                        // -----------------------------------------------
+                        next-edge-zone := TouchArea {
+                            x: page.width - page.edge-reach;
+                            y: page.corner-reach-height * 0.72;
+                            width: page.edge-reach + 26px;
+                            height: page.height - page.corner-reach-height * 1.44;
                             enabled: root.can-next && !root.flipping;
                             mouse-cursor: root.can-next && !root.flipping ? pointer : default;
                             clicked => { root.next-clicked(); }
                         }
 
-                        prev-corner := TouchArea {
-                            x: 0px;
-                            y: page.height - page.corner-reach-height;
-                            width: page.corner-reach;
-                            height: page.corner-reach-height;
+                        prev-edge-zone := TouchArea {
+                            x: -26px;
+                            y: page.corner-reach-height * 0.72;
+                            width: page.edge-reach + 26px;
+                            height: page.height - page.corner-reach-height * 1.44;
                             enabled: root.can-prev && !root.flipping;
                             mouse-cursor: root.can-prev && !root.flipping ? pointer : default;
                             clicked => { root.prev-clicked(); }
                         }
+
+                        next-top-corner := TouchArea {
+                            x: page.width - page.corner-reach;
+                            y: -18px;
+                            width: page.corner-reach + 26px;
+                            height: page.corner-reach-height + 18px;
+                            enabled: root.can-next && !root.flipping;
+                            mouse-cursor: root.can-next && !root.flipping ? pointer : default;
+                            clicked => { root.next-clicked(); }
+                        }
+
+                        next-bottom-corner := TouchArea {
+                            x: page.width - page.corner-reach;
+                            y: page.height - page.corner-reach-height;
+                            width: page.corner-reach + 26px;
+                            height: page.corner-reach-height + 18px;
+                            enabled: root.can-next && !root.flipping;
+                            mouse-cursor: root.can-next && !root.flipping ? pointer : default;
+                            clicked => { root.next-clicked(); }
+                        }
+
+                        prev-top-corner := TouchArea {
+                            x: -26px;
+                            y: -18px;
+                            width: page.corner-reach + 26px;
+                            height: page.corner-reach-height + 18px;
+                            enabled: root.can-prev && !root.flipping;
+                            mouse-cursor: root.can-prev && !root.flipping ? pointer : default;
+                            clicked => { root.prev-clicked(); }
+                        }
+
+                        prev-bottom-corner := TouchArea {
+                            x: -26px;
+                            y: page.height - page.corner-reach-height;
+                            width: page.corner-reach + 26px;
+                            height: page.corner-reach-height + 18px;
+                            enabled: root.can-prev && !root.flipping;
+                            mouse-cursor: root.can-prev && !root.flipping ? pointer : default;
+                            clicked => { root.prev-clicked(); }
+                        }
+                    }
+
+                    // Slim page-stack strips behind/alongside the page area.
+                    if page.left-stack-depth > 0.5px : Rectangle {
+                        x: -page.left-stack-depth;
+                        y: 4px;
+                        width: page.left-stack-depth;
+                        height: page.height - 8px;
+                        border-top-left-radius: 2px;
+                        border-bottom-left-radius: 2px;
+                        background: @linear-gradient(90deg, #6f695d 0%, #b7ae9d 70%, #ded5c4 100%);
+                    }
+                    if page.left-stack-depth > 0.5px : Rectangle {
+                        x: -page.left-stack-depth + 2px;
+                        y: 5px;
+                        width: 2px;
+                        height: page.height - 10px;
+                        background: #f1e9da;
+                    }
+                    if page.right-stack-depth > 0.5px : Rectangle {
+                        x: page.width;
+                        y: 4px;
+                        width: page.right-stack-depth;
+                        height: page.height - 8px;
+                        border-top-right-radius: 2px;
+                        border-bottom-right-radius: 2px;
+                        background: @linear-gradient(90deg, #ded5c4 0%, #b7ae9d 30%, #6f695d 100%);
+                    }
+                    if page.right-stack-depth > 0.5px : Rectangle {
+                        x: page.width + page.right-stack-depth - 4px;
+                        y: 5px;
+                        width: 2px;
+                        height: page.height - 10px;
+                        background: #8d8577;
                     }
                 }
             }
