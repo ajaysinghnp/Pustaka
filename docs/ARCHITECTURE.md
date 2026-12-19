@@ -69,6 +69,7 @@ Owns:
 - OS integration behind small interfaces used by shells.
 - File picker/open-with paths.
 - Persistent settings/recent files storage location.
+- Audio output for UI cues (page-turn sound) behind a non-blocking adapter.
 - Platform capabilities (fullscreen hooks, printing integration later).
 
 ### 3.3 App shells (`apps/`)
@@ -76,6 +77,7 @@ Owns:
 - UI layout and controls (toolbar, thumbnails, TOC panel, status).
 - Input mapping (keyboard/mouse/touch) to core commands.
 - Page-flip presentation/animation using rendered page images from core.
+- Triggering UI cues (such as the page-turn sound) when an animation starts.
 - Packaging/build config for target OS.
 
 ## 4. Core contract (initial)

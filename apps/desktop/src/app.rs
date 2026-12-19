@@ -11,7 +11,9 @@ use pustaka_contract::{
     ReaderAction, ReaderState, RenderRequest, RenderedPage, Viewport,
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
-use pustaka_platform_desktop::{AppPaths, FileDialog, RecentFiles, RfdFileDialog};
+use pustaka_platform_desktop::{
+    AppPaths, FileDialog, PageTurnSound, Preferences, RecentFiles, RfdFileDialog,
+};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::MainWindow;
@@ -38,6 +40,8 @@ pub struct AppState {
     dialog: RfdFileDialog,
     paths: AppPaths,
     recent: RecentFiles,
+    preferences: Preferences,
+    sound: PageTurnSound,
     flip: Option<FlipState>,
     title: String,
     status: String,
@@ -147,6 +151,7 @@ impl AppState {
 
         let paths = AppPaths::default_for_app();
         let recent = RecentFiles::load(&paths.recent_files_path());
+        let preferences = Preferences::load(&paths.preferences_path());
 
         Self {
             engine,
@@ -156,6 +161,8 @@ impl AppState {
             dialog: RfdFileDialog,
             paths,
             recent,
+            preferences,
+            sound: PageTurnSound::new(),
             flip: None,
             title,
             status,
@@ -265,6 +272,7 @@ fn viewport_from(ui: &MainWindow) -> Viewport {
 
 /// Push session/engine state into the UI.
 pub fn refresh(ui: &MainWindow, state: &mut AppState) {
+    ui.set_sound_enabled(state.preferences.sound_enabled());
     let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
         ui.set_doc_title(state.title.clone().into());
         ui.set_status_text(state.status.clone().into());
@@ -471,6 +479,9 @@ fn start_flip(ui: &MainWindow, state: &mut AppState, forward: bool) {
                 forward,
                 started: Instant::now(),
             });
+            if state.preferences.sound_enabled() {
+                state.sound.play();
+            }
         }
         (Err(error), _) | (_, Err(error)) => {
             state.status = format!("Render error: {error}");
@@ -482,6 +493,18 @@ fn start_flip(ui: &MainWindow, state: &mut AppState, forward: bool) {
 fn zoom_by(ui: &MainWindow, factor: f32) {
     let zoom = (ui.get_zoom() * factor).clamp(MIN_ZOOM, MAX_ZOOM);
     ui.set_zoom(zoom);
+}
+
+fn toggle_sound(ui: &MainWindow, state: &mut AppState) {
+    let enabled = !state.preferences.sound_enabled();
+    state.preferences.set_sound_enabled(enabled);
+    ui.set_sound_enabled(enabled);
+
+    let _ = state.paths.ensure();
+    if let Err(error) = state.preferences.save(&state.paths.preferences_path()) {
+        state.status = format!("Could not save settings: {error}");
+        ui.set_status_text(state.status.clone().into());
+    }
 }
 
 fn toggle_fullscreen(ui: &MainWindow) {
@@ -633,6 +656,18 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move || {
             if let Some(ui) = weak.upgrade() {
                 toggle_fullscreen(&ui);
+            }
+        }
+    });
+
+    ui.on_toggle_sound({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    toggle_sound(&ui, &mut state);
+                }
             }
         }
     });

@@ -36,6 +36,7 @@
   dog-ears, outer side-edge peel previews + click; drag pending).
 - [x] Dockable toolbar (top/left/right/bottom/floating picker).
 - [x] Page cache for instant revisits (adjacent-page prefetch pending).
+- [x] Page-turn sound with toolbar/`M` toggle and persisted preference.
 - [ ] Thumbnail strip/panel.
 - [ ] TOC/outline panel (outline data already exposed by core).
 
@@ -48,7 +49,6 @@
 
 ## Phase 1.x — Desktop enhancements
 - [ ] Text search.
-- [ ] Page flip sound (toggle).
 - [ ] Print.
 - [ ] Rotate view.
 - [ ] Dark/light theme.

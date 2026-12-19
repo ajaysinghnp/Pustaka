@@ -100,3 +100,23 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - Other shells can reuse the same pagination semantics but implement geometry with their own renderer.
   - Very small documents (two pages) transition directly between closed cover and closed back cover.
+
+## D-007 — Page-turn sound playback
+
+- **Status:** accepted
+- **Date:** 2026-12-19
+- **Context:** Page-turn sound is a requested flipbook UX detail. It must not stall page turns, must work across desktop OSes, and must degrade cleanly on machines without an audio output device.
+- **Decision:** Embed a small procedurally generated mono 44.1 kHz WAV in `shared/assets/sounds/page-turn.wav` and play it through `rodio`/`cpal` inside the `platform/desktop` adapter behind `PageTurnSound`.
+  - Playback runs on a dedicated audio worker thread; the UI only sends a non-blocking trigger when a flip actually starts.
+  - Triggers coalesce and audio-device/decoder failures are ignored so the reader keeps working silently.
+  - The shell exposes a **Sound/Muted** toolbar toggle and `M` shortcut; the choice is saved via `Preferences` in the app data directory (enabled by default).
+- **Why:**
+  - No UI frame stalls or per-OS shell commands.
+  - Small generated asset avoids licensing/provenance issues and large media files.
+  - Toggle is discoverable and persistent.
+- **Alternatives considered:**
+  - **Play via OS commands (`afplay`, PowerShell, `aplay`)** — rejected (inconsistent availability, latency, process spawning).
+  - **No runtime audio dependency** — rejected (per-OS native audio bindings would add more custom unsafe code than reusing `cpal`).
+- **Consequences:**
+  - Linux builds need ALSA development headers (`libasound2-dev`/`alsa-lib-devel`); runtime needs an ALSA/PulseAudio output.
+  - Volume control and alternate sound themes remain future polish.

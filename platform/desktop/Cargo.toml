@@ -10,3 +10,4 @@ repository.workspace = true
 [dependencies]
 pustaka-contract = { workspace = true }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+rodio = { version = "=0.20.1", default-features = false, features = ["wav"] }

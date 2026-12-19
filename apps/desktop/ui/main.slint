@@ -406,6 +406,7 @@ export component MainWindow inherits Window {
     in-out property <bool> can-prev: false;
     in-out property <bool> can-next: false;
     in-out property <bool> is-fullscreen: false;
+    in-out property <bool> sound-enabled: true;
 
     // 0 = top, 1 = left, 2 = right, 3 = bottom, 4 = floating
     in-out property <int> toolbar-position: 0;
@@ -419,6 +420,7 @@ export component MainWindow inherits Window {
     callback zoom-out();
     callback zoom-reset();
     callback toggle-fullscreen();
+    callback toggle-sound();
     callback escape-pressed();
 
     forward-focus: keys;
@@ -449,6 +451,10 @@ export component MainWindow inherits Window {
             }
             if (event.text == Key.End) {
                 root.goto-page("-1");
+                return accept;
+            }
+            if (event.text == "m" || event.text == "M") {
+                root.toggle-sound();
                 return accept;
             }
             if (event.text == "+" || event.text == "=") {
@@ -1470,6 +1476,13 @@ export component MainWindow inherits Window {
                             : (toolbar.vertical ? "Full" : "Fullscreen");
                         width: toolbar.vertical ? 70px : 82px;
                         clicked => { root.toggle-fullscreen(); }
+                    }
+
+                    ToolButton {
+                        text: root.sound-enabled ? "Sound" : "Muted";
+                        width: toolbar.vertical ? 70px : 58px;
+                        active: root.sound-enabled;
+                        clicked => { root.toggle-sound(); }
                     }
 
                     ToolButton {

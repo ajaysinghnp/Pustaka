@@ -31,6 +31,10 @@ impl AppPaths {
         self.data_dir.join("recent-files.txt")
     }
 
+    pub fn preferences_path(&self) -> PathBuf {
+        self.data_dir.join("preferences.txt")
+    }
+
     /// Best-effort directory creation.
     pub fn ensure(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.data_dir)

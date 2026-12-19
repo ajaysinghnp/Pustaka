@@ -69,12 +69,12 @@ See:
 │   ├── contracts/            # pustaka-contract: stable logical API
 │   └── engine/               # pustaka-engine: backend boundary, engine, session
 ├── platform/
-│   └── desktop/              # pustaka-platform-desktop: dialogs, paths, recents
+│   └── desktop/              # pustaka-platform-desktop: dialogs, paths, recents, sound, prefs
 ├── apps/
 │   └── desktop/              # pustaka-desktop: Slint app shell
 ├── scripts/
 │   └── fetch-pdfium.sh       # fetch platform libpdfium for development
-└── shared/                   # Fixtures, design placeholders, vendored libs (ignored)
+└── shared/                   # Fixtures, sound/design assets, vendored libs (ignored)
 ```
 
 ## License

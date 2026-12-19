@@ -12,6 +12,9 @@ cargo run -p pustaka-desktop
 Requires Rust 1.85+ (tested with 1.92). Slint is pinned to `=1.18.1` because
 newer Slint releases require Rust 1.95+.
 
+On Linux, audio playback compiles against ALSA (`libasound2-dev` on Debian/Ubuntu
+or `alsa-lib-devel` on Fedora).
+
 The development profile optimizes dependencies and the workspace (`opt-level`
 in the root `Cargo.toml`) so page turns stay smooth with `cargo run`. Slint
 uses the GPU-accelerated femtovg renderer by default and keeps the software
@@ -48,10 +51,14 @@ feature in `pdfium-render = "=0.9.7"`.
   folds, and both outer side edges peel back to preview a sliver of the
   adjacent page.
 - Navigation: next, previous, go-to-page input, Home/End, arrow keys,
-  PageUp/PageDown, Space, `F`/`F11` fullscreen, `Esc` exits fullscreen or
-  closes the dock picker.
+  PageUp/PageDown, Space, `F`/`F11` fullscreen, `M` sound toggle, `Esc` exits
+  fullscreen or closes the dock picker.
 - Dockable toolbar: top, left, right, bottom, or floating (via the Dock picker).
 - Zoom in/out/reset (50%–300%), fullscreen, resizable window with maximize.
+- Page-turn sound: a short embedded paper-swish WAV plays on a dedicated audio
+  thread when a flip starts. Toggle it with the **Sound/Muted** toolbar button
+  or `M`; the preference is saved in the app data directory. Missing audio
+  devices are handled silently.
 - Per-page bitmap cache (LRU, bounded by page count and byte budget) so page
   turns and resizes do not re-render pages or re-copy buffers.
 
@@ -66,6 +73,5 @@ feature in `pdfium-render = "=0.9.7"`.
 1. Add background prefetch for adjacent pages and loading indicators.
 2. Add TOC panel (backend already exposes outlines) and thumbnail strip.
 3. Refine the page turn with a curl/3D mesh and add drag-to-turn.
-4. Add page-flip sound (toggle).
-5. Improve toolbar/tooltips and fit-width/fit-page zoom modes.
-6. Bundle libpdfium and package installers for Windows/macOS/Linux.
+4. Improve toolbar/tooltips and fit-width/fit-page zoom modes.
+5. Bundle libpdfium and package installers for Windows/macOS/Linux.
