@@ -25,15 +25,19 @@
   resize/maximize; layout adapts to single/spread and toolbar position.)
 - [x] Fullscreen mode. (Toolbar label reflects state; `Esc` exits fullscreen.)
 - [x] Keyboard shortcuts.
+- [x] Native menu bar (File/View/Go for open/quit, zoom, fullscreen, sound, and
+  page navigation).
 
 ### Milestone 3 — Flipbook UX
 - [x] Hardcover book presentation (board, spine, page-stack edges, cover frame).
 - [x] Closed front cover and mirrored back-cover states with spread-aware
   pagination (single cover -> spreads -> single back cover for even page counts).
-- [x] Page-flip animation (forward/backward spine-axis turn with shading, cast
-  shadows, and paper-edge treatment; curl mesh and drag polish pending).
-- [x] Corner/side page-turn interaction in two-page mode (all four corner hover
-  dog-ears, outer side-edge peel previews + click; drag pending).
+- [x] Page-flip animation (forward/backward spine-axis paper turn with shading,
+  cast shadows, and paper-edge treatment; cover/back-cover transitions lift as
+  rigid boards with board-edge thickness; curl mesh and drag polish pending).
+- [x] Corner/side page-turn interaction in two-page mode (open-spread corner
+  dog-ears and outer side-edge peel previews + click; resting hardcovers lift
+  the free rigid board edge; drag pending).
 - [x] Dockable toolbar (top/left/right/bottom/floating picker).
 - [x] Page cache for instant revisits (adjacent-page prefetch pending).
 - [x] Page-turn sound with toolbar/`M` toggle and persisted preference.

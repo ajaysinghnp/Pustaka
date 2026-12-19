@@ -680,4 +680,8 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
             }
         }
     });
+
+    ui.on_quit_app(|| {
+        let _ = slint::quit_event_loop();
+    });
 }

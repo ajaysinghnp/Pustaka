@@ -422,6 +422,73 @@ export component MainWindow inherits Window {
     callback toggle-fullscreen();
     callback toggle-sound();
     callback escape-pressed();
+    callback quit-app();
+
+    MenuBar {
+        Menu {
+            title: "File";
+            MenuItem {
+                title: "Open PDF…";
+                shortcut: @keys(Control + O);
+                activated => { root.open-clicked(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Quit Pustaka";
+                shortcut: @keys(Control + Q);
+                activated => { root.quit-app(); }
+            }
+        }
+
+        Menu {
+            title: "View";
+            MenuItem {
+                title: "Zoom In";
+                activated => { root.zoom-in(); }
+            }
+            MenuItem {
+                title: "Zoom Out";
+                activated => { root.zoom-out(); }
+            }
+            MenuItem {
+                title: "Actual Size";
+                activated => { root.zoom-reset(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: root.is-fullscreen ? "Exit Fullscreen" : "Enter Fullscreen";
+                activated => { root.toggle-fullscreen(); }
+            }
+            MenuItem {
+                title: root.sound-enabled ? "Mute Page-Turn Sound" : "Enable Page-Turn Sound";
+                activated => { root.toggle-sound(); }
+            }
+        }
+
+        Menu {
+            title: "Go";
+            MenuItem {
+                title: "First Page";
+                enabled: root.can-prev;
+                activated => { root.goto-page("1"); }
+            }
+            MenuItem {
+                title: "Previous Page";
+                enabled: root.can-prev && !root.flipping;
+                activated => { root.prev-clicked(); }
+            }
+            MenuItem {
+                title: "Next Page";
+                enabled: root.can-next && !root.flipping;
+                activated => { root.next-clicked(); }
+            }
+            MenuItem {
+                title: "Last Page";
+                enabled: root.can-next;
+                activated => { root.goto-page("-1"); }
+            }
+        }
+    }
 
     forward-focus: keys;
 
@@ -485,6 +552,8 @@ export component MainWindow inherits Window {
     property <bool> opening-single: root.cover-opening || root.back-opening;
     property <bool> closing-single: root.cover-closing || root.back-closing;
     property <bool> single-transition: root.opening-single || root.closing-single;
+    // Covers are rigid boards: they lift around the hinge instead of curling.
+    property <bool> hardcover-turn: root.single-transition || root.single-turn;
     property <bool> closed-single: root.spread && (root.at-cover || root.at-back-cover) && !root.flipping;
     property <bool> open-spread: root.spread && !root.closed-single && !root.single-transition && !root.single-turn;
     property <float> geometry-factor: root.opening-single
@@ -632,11 +701,14 @@ export component MainWindow inherits Window {
                             : (root.cover-closing
                                 ? (1.0 - root.flip-progress) * page.unit-width
                                 : ((root.back-opening || root.back-closing || root.open-spread) ? page.unit-width : 0px));
-                        property <length> sheet-width: page.unit-width * page.turn;
-                        property <length> sheet-height: page.height * (1.0 + 0.022 * page.lift);
+                        property <length> sheet-width: root.hardcover-turn
+                            ? max(4px, page.unit-width * page.turn)
+                            : page.unit-width * page.turn;
+                        // A hardcover board keeps its rigid height; paper flexes slightly.
+                        property <length> sheet-height: page.height * (root.hardcover-turn ? 1.0 : (1.0 + 0.022 * page.lift));
                         property <length> sheet-y: (page.height - page.sheet-height) / 2;
                         property <float> face-shade: 0.08 + page.lift * 0.62;
-                        property <length> shadow-width: page.unit-width * 0.36 * page.lift;
+                        property <length> shadow-width: page.unit-width * (root.hardcover-turn ? 0.44 : 0.36) * page.lift;
                         property <length> left-stack-depth: (!root.spread || root.closed-single)
                             ? 0px
                             : (root.open-spread
@@ -702,7 +774,17 @@ export component MainWindow inherits Window {
                         property <float> next-bottom-fold: next-bottom-corner.has-hover && root.can-next && !root.flipping ? 1.0 : 0.0;
                         property <float> prev-top-fold: prev-top-corner.has-hover && root.can-prev && !root.flipping ? 1.0 : 0.0;
                         property <float> prev-bottom-fold: prev-bottom-corner.has-hover && root.can-prev && !root.flipping ? 1.0 : 0.0;
-                        property <length> peel-width: 64px * Math.max(self.next-edge-fold, self.prev-edge-fold);
+                        // On a resting hardcover any corner/edge hover lifts the
+                        // whole rigid board edge rather than curling a paper corner.
+                        property <float> next-lift: root.closed-single && root.can-next && !root.flipping
+                            ? Math.max(page.next-edge-fold, Math.max(page.next-top-fold, page.next-bottom-fold))
+                            : 0.0;
+                        property <float> prev-lift: root.closed-single && root.can-prev && !root.flipping
+                            ? Math.max(page.prev-edge-fold, Math.max(page.prev-top-fold, page.prev-bottom-fold))
+                            : 0.0;
+                        property <length> peel-width: root.closed-single
+                            ? 0px
+                            : 64px * Math.max(self.next-edge-fold, self.prev-edge-fold);
                         property <length> peel-slice-width: self.peel-width * 0.44;
 
                         animate next-edge-fold { duration: 170ms; easing: ease-out; }
@@ -968,7 +1050,7 @@ export component MainWindow inherits Window {
                                     background: @linear-gradient(180deg, #00000030 0%, #00000000 12%, #00000000 88%, #0000003a 100%);
                                 }
 
-                                Rectangle {
+                                if !root.hardcover-turn : Rectangle {
                                     x: page.front-on-left ? 0px : parent.width - 2px;
                                     y: 0px;
                                     width: 2px;
@@ -1000,6 +1082,17 @@ export component MainWindow inherits Window {
                                     height: 100%;
                                     back: !root.flip-forward;
                                     spine-right: !root.flip-forward;
+                                }
+
+                                // Rigid hardcover board thickness on the free edge.
+                                if root.hardcover-turn : Rectangle {
+                                    x: page.front-on-left ? 0px : parent.width - 5px;
+                                    y: 0px;
+                                    width: 5px;
+                                    height: 100%;
+                                    background: page.front-on-left
+                                        ? @linear-gradient(90deg, #e0c07cd8 0%, #5c3727 32%, #24120f 100%)
+                                        : @linear-gradient(90deg, #24120f 0%, #5c3727 68%, #e0c07cd8 100%);
                                 }
                             }
 
@@ -1042,7 +1135,7 @@ export component MainWindow inherits Window {
                                     background: @linear-gradient(180deg, #00000030 0%, #00000000 12%, #00000000 88%, #0000003a 100%);
                                 }
 
-                                Rectangle {
+                                if !root.hardcover-turn : Rectangle {
                                     x: page.back-on-left ? 0px : parent.width - 2px;
                                     y: 0px;
                                     width: 2px;
@@ -1075,10 +1168,21 @@ export component MainWindow inherits Window {
                                     back: root.flip-forward;
                                     spine-right: root.flip-forward;
                                 }
+
+                                // Rigid hardcover board thickness on the free edge.
+                                if root.hardcover-turn : Rectangle {
+                                    x: page.back-on-left ? 0px : parent.width - 5px;
+                                    y: 0px;
+                                    width: 5px;
+                                    height: 100%;
+                                    background: page.back-on-left
+                                        ? @linear-gradient(90deg, #e0c07cd8 0%, #5c3727 32%, #24120f 100%)
+                                        : @linear-gradient(90deg, #24120f 0%, #5c3727 68%, #e0c07cd8 100%);
+                                }
                             }
 
                             // Thin paper edge visible edge-on at the midpoint.
-                            if root.flipping : Rectangle {
+                            if root.flipping && !root.hardcover-turn : Rectangle {
                                 x: page.spine-x - 3px;
                                 y: page.sheet-y;
                                 width: 6px;
@@ -1091,22 +1195,22 @@ export component MainWindow inherits Window {
                             // -----------------------------------------------
                             // Page-turn fold hints (all four corners)
                             // -----------------------------------------------
-                            if root.can-next && !root.flipping && page.next-top-fold > 0.01 : FoldTopRight {
+                            if root.can-next && !root.flipping && !root.closed-single && page.next-top-fold > 0.01 : FoldTopRight {
                                 x: page.width - self.width;
                                 y: 0px;
                                 fold-size: page.corner-size * page.next-top-fold;
                             }
-                            if root.can-next && !root.flipping && page.next-bottom-fold > 0.01 : FoldRight {
+                            if root.can-next && !root.flipping && !root.closed-single && page.next-bottom-fold > 0.01 : FoldRight {
                                 x: page.width - self.width;
                                 y: page.height - self.height;
                                 fold-size: page.corner-size * page.next-bottom-fold;
                             }
-                            if root.can-prev && !root.flipping && page.prev-top-fold > 0.01 : FoldTopLeft {
+                            if root.can-prev && !root.flipping && !root.closed-single && page.prev-top-fold > 0.01 : FoldTopLeft {
                                 x: 0px;
                                 y: 0px;
                                 fold-size: page.corner-size * page.prev-top-fold;
                             }
-                            if root.can-prev && !root.flipping && page.prev-bottom-fold > 0.01 : FoldLeft {
+                            if root.can-prev && !root.flipping && !root.closed-single && page.prev-bottom-fold > 0.01 : FoldLeft {
                                 x: 0px;
                                 y: page.height - self.height;
                                 fold-size: page.corner-size * page.prev-bottom-fold;
@@ -1116,7 +1220,7 @@ export component MainWindow inherits Window {
                             // Side-edge lift previews: reveal a sliver of the
                             // next/previous page beneath the lifted page edge.
                             // -----------------------------------------------
-                            if root.can-next && !root.flipping && page.next-edge-fold > 0.01 : Rectangle {
+                            if root.can-next && !root.flipping && !root.closed-single && page.next-edge-fold > 0.01 : Rectangle {
                                 x: page.width - page.peel-width;
                                 y: 0px;
                                 width: page.peel-width;
@@ -1180,7 +1284,7 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            if root.can-prev && !root.flipping && page.prev-edge-fold > 0.01 : Rectangle {
+                            if root.can-prev && !root.flipping && !root.closed-single && page.prev-edge-fold > 0.01 : Rectangle {
                                 x: 0px;
                                 y: 0px;
                                 width: page.peel-width;
@@ -1240,6 +1344,152 @@ export component MainWindow inherits Window {
                                     width: 1px;
                                     height: 100%;
                                     background: #fff6e6cc;
+                                }
+                            }
+
+                            // -----------------------------------------------
+                            // Hardcover resting lift cues: a rigid board edge
+                            // rises instead of a paper dog-ear/peel. The free
+                            // edge is on the right for the front cover and on
+                            // the left for the mirrored back cover.
+                            // -----------------------------------------------
+                            if root.closed-single && root.can-next && !root.flipping && page.next-lift > 0.01 : Rectangle {
+                                x: page.width - self.width;
+                                y: 0px;
+                                width: 54px * page.next-lift;
+                                height: 100%;
+
+                                // Revealed inside page at the lifted edge.
+                                Rectangle {
+                                    x: parent.width - 16px * page.next-lift;
+                                    y: 0px;
+                                    width: 16px * page.next-lift;
+                                    height: 100%;
+                                    clip: true;
+
+                                    Image {
+                                        x: parent.width - page.unit-width;
+                                        y: 0px;
+                                        width: page.unit-width;
+                                        height: 100%;
+                                        source: root.peek-next-right;
+                                        image-fit: fill;
+                                    }
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 100%;
+                                        height: 100%;
+                                        background: @linear-gradient(90deg, #00000070 0%, #00000024 52%, #00000000 100%);
+                                    }
+                                }
+
+                                // Raised hardcover board slice with its thick edge.
+                                Rectangle {
+                                    x: 0px;
+                                    y: -3px;
+                                    width: 38px * page.next-lift;
+                                    height: 100%;
+                                    clip: true;
+                                    drop-shadow-color: #000000c0;
+                                    drop-shadow-blur: 10px;
+                                    drop-shadow-offset-y: 6px;
+
+                                    Image {
+                                        x: parent.width - page.unit-width;
+                                        y: 0px;
+                                        width: page.unit-width;
+                                        height: 100%;
+                                        source: root.left-page;
+                                        image-fit: fill;
+                                    }
+
+                                    Rectangle {
+                                        x: parent.width - 4px;
+                                        y: 0px;
+                                        width: 4px;
+                                        height: 100%;
+                                        background: @linear-gradient(90deg, #24120f 0%, #5c3727 48%, #d8b773cc 100%);
+                                    }
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 100%;
+                                        height: 100%;
+                                        background: @linear-gradient(90deg, #00000052 0%, #00000012 48%, #ffffff24 100%);
+                                    }
+                                }
+                            }
+
+                            if root.closed-single && root.can-prev && !root.flipping && page.prev-lift > 0.01 : Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: 54px * page.prev-lift;
+                                height: 100%;
+
+                                // Revealed inside page at the lifted edge.
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: 16px * page.prev-lift;
+                                    height: 100%;
+                                    clip: true;
+
+                                    Image {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: page.unit-width;
+                                        height: 100%;
+                                        source: root.peek-prev-left;
+                                        image-fit: fill;
+                                    }
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 100%;
+                                        height: 100%;
+                                        background: @linear-gradient(90deg, #00000000 0%, #00000024 48%, #00000070 100%);
+                                    }
+                                }
+
+                                // Raised hardcover board slice with its thick edge.
+                                Rectangle {
+                                    x: 16px * page.prev-lift;
+                                    y: -3px;
+                                    width: 38px * page.prev-lift;
+                                    height: 100%;
+                                    clip: true;
+                                    drop-shadow-color: #000000c0;
+                                    drop-shadow-blur: 10px;
+                                    drop-shadow-offset-y: 6px;
+
+                                    Image {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: page.unit-width;
+                                        height: 100%;
+                                        source: root.left-page;
+                                        image-fit: fill;
+                                    }
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 4px;
+                                        height: 100%;
+                                        background: @linear-gradient(90deg, #d8b773cc 0%, #5c3727 52%, #24120f 100%);
+                                    }
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 100%;
+                                        height: 100%;
+                                        background: @linear-gradient(90deg, #ffffff24 0%, #00000012 52%, #00000052 100%);
+                                    }
                                 }
                             }
                         }

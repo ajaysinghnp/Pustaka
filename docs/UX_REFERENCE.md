@@ -47,17 +47,26 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   Turning it opens into the first interior spread; even page counts finish on a
   single closed back cover with the spine mirrored to the right.
 - A visible center gutter/binding anchors open spreads.
-- While turning, the sheet casts soft shadows on the pages underneath, shows a
-  thin edge-on paper ribbon at the midpoint, and exposes a preview sliver of
-  the page beneath at the outer edge.
-- Hovering any hardcover corner shows a dog-ear fold trigger; hovering an outer
-  side edge lifts a slice of the current page and reveals a sliver of the
-  adjacent page. All triggers are clickable.
+- Paper page turns cast soft shadows on the pages underneath, show a thin
+  edge-on paper ribbon at the midpoint, and expose a preview sliver of the page
+  beneath at the outer edge.
+- Hardcovers behave as rigid boards: opening/closing lifts the cover around
+  the spine with visible board-edge thickness and shadow, without paper curl,
+  stretching, or dog-ear flipping. Two-page documents transition directly
+  between the front and back covers the same way.
+- On open spreads, hovering a page corner shows a dog-ear paper fold trigger
+  and hovering an outer side edge peels a paper slice to preview the adjacent
+  page. On a resting hardcover, any corner/side hover lifts the free rigid
+  board edge straight up and reveals a sliver of the inside page instead of
+  showing a paper curl. All triggers are clickable.
 - Closed cover/back-cover states keep the page block slim rather than showing
   a thick stack of pages behind the cover.
 - Starting a turn plays a short paper-swish sound. The toolbar shows
   **Sound**/**Muted** (and `M` toggles it); the preference persists across
   launches and the app stays quiet if no audio output is available.
+- Desktop provides a native menu bar with **File** (Open PDF, Quit), **View**
+  (zoom, fullscreen, page-turn sound), and **Go** (first/previous/next/last
+  page), complementing toolbar, keyboard, and page-area controls.
 
 ## UX principles
 

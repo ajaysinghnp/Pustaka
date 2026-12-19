@@ -45,11 +45,15 @@ feature in `pdfium-render = "=0.9.7"`.
   spreads (`1-2`, `3-4`, ...), then closes onto the single back cover.
 - Center binding gutter, directional face shading, paper edges, and a slim
   hardcover frame around the resting page block.
-- Paper-turn flip animation with cast shadows and an edge-on paper ribbon,
-  triggered by toolbar buttons, keyboard, or page-area clicks.
-- Hover triggers in two-page mode: all four hardcover corners show dog-ear
-  folds, and both outer side edges peel back to preview a sliver of the
-  adjacent page.
+- Page-turn animation with cast shadows and an edge-on paper ribbon for paper
+  pages; hardcover front/back covers lift as rigid boards with visible board
+  thickness instead of paper curl/fold.
+- Hover triggers in two-page mode: open-spread corners show dog-ear folds and
+  outer edges peel back to preview a sliver of the adjacent page; on a resting
+  hardcover any corner/side hover lifts the free board edge to preview the
+  inside page.
+- Native menu bar: **File** (Open PDF, Quit), **View** (zoom, fullscreen,
+  page-turn sound), and **Go** (first/previous/next/last page).
 - Navigation: next, previous, go-to-page input, Home/End, arrow keys,
   PageUp/PageDown, Space, `F`/`F11` fullscreen, `M` sound toggle, `Esc` exits
   fullscreen or closes the dock picker.

@@ -75,6 +75,7 @@ Owns:
 ### 3.3 App shells (`apps/`)
 Owns:
 - UI layout and controls (toolbar, thumbnails, TOC panel, status).
+- Menu bar declarations and shell shortcuts wired to core/session commands.
 - Input mapping (keyboard/mouse/touch) to core commands.
 - Page-flip presentation/animation using rendered page images from core.
 - Triggering UI cues (such as the page-turn sound) when an animation starts.

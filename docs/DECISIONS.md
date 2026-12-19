@@ -96,7 +96,8 @@ Status values: `proposed`, `accepted`, `superseded`.
   - Spread sequence is single front cover (`0`), interior spreads (`1-2`, `3-4`, ...), and for even page counts a single back cover (`last`).
   - `NextPage`/`PrevPage`/`GoToPage` normalize into this sequence; odd page counts end on a normal spread.
   - The desktop shell uses one fixed single-page unit width. Cover/back-cover open and close transitions animate a `geometry-factor` between one and two page units, with the spine centered for spreads and mirrored to the right for the closed back cover.
-  - Hover affordances in spread mode cover all four corners and both outer side edges; resting single-page/cover states hide stack strips.
+  - Cover/back-cover and two-page `SingleTurn` transitions are treated as rigid boards: fixed projected height, visible board-edge thickness, no paper ribbon/stretch, and no paper dog-ear. Resting hardcover hover cues lift the free board edge straight up to preview the inside page.
+  - Hover affordances on open spreads cover all four corners and both outer side edges; resting single-page/cover states hide stack strips.
 - **Consequences:**
   - Other shells can reuse the same pagination semantics but implement geometry with their own renderer.
   - Very small documents (two pages) transition directly between closed cover and closed back cover.
@@ -120,3 +121,22 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - Linux builds need ALSA development headers (`libasound2-dev`/`alsa-lib-devel`); runtime needs an ALSA/PulseAudio output.
   - Volume control and alternate sound themes remain future polish.
+## D-008 — Native desktop menu bar
+
+- **Status:** accepted
+- **Date:** 2026-12-19
+- **Context:** Desktop readers expect discoverable application menus in addition to toolbar and keyboard shortcuts. Windows, macOS, and Linux have different menu conventions and native menu APIs.
+- **Decision:** Declare a single Slint `MenuBar` in `apps/desktop/ui/main.slint` with **File** (Open PDF, Quit), **View** (Zoom In/Out, Actual Size, Fullscreen, Page-Turn Sound), and **Go** (First/Previous/Next/Last Page) menus wired to the existing shell callbacks.
+  - Slint uses native menus via `muda` where the backend supports it (including the macOS menu bar, with Slint's default app menu), and its renderer fallback elsewhere.
+  - Cross-platform menu shortcuts (`Control+O`, `Control+Q`) map to Command on macOS; existing direct-key shortcuts (`M`, `F11`, arrows, etc.) remain owned by the root key handler.
+  - Quit invokes `slint::quit_event_loop()` through a shell callback.
+- **Why:**
+  - Reuses the existing shell callbacks and Slint backend without adding a menu dependency to core or platform adapters.
+  - Avoids duplicating command logic between toolbar, keyboard, and menus.
+  - Keeps menu behavior adaptable per OS later if needed.
+- **Alternatives considered:**
+  - **Custom HTML/webview menus** — rejected (conflicts with native-first goal).
+  - **Per-OS custom menu integration in `platform/desktop`** — deferred; Slint already wraps native menu support for Phase 1.
+- **Consequences:**
+  - Menus, toolbar, and keyboard shortcuts must stay in sync when commands are added.
+  - Platform-specific menu ordering/roles can be refined later once packaging is in place.
