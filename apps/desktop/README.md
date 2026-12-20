@@ -55,15 +55,18 @@ feature in `pdfium-render = "=0.9.7"`.
 - Center binding gutter, directional face shading, paper edges, and a slim
   hardcover frame around the resting page block.
 - Page-turn animation with cast shadows and an edge-on paper ribbon for paper
-  pages; hardcover front/back covers lift as rigid boards with visible board
-  thickness instead of paper curl/fold.
+  pages; hardcover front/back covers turn as rigid planes rotating around the
+  spine hinge (full cover artwork foreshortens with the plane, with perspective
+  scale, shading, visible board thickness, and an edge-on board cross-section)
+  instead of paper curl/fold or width-clipped artwork.
 - Hover triggers in two-page mode: open-spread corners show dog-ear folds and
   outer edges peel back to preview a sliver of the adjacent page (a cover-colored
   sliver at the first/last spread). Closed hardcovers render as two separate
   layers: the pages stay in an inside page block while a rigid cover shell
   (leather board, spine, tooling, metadata cover plate, board-edge thickness)
-  sits on top; any corner/side hover lifts that free board edge around the spine
-  and reveals the actual first or last interior page beneath.
+  sits on top; any corner/side hover swings the whole rigid board plane around
+  its spine hinge (artwork foreshortens with the plane) and reveals the actual
+  first or last interior page beneath.
 - Native menu bar: **File** (Open PDF, Home, Quit), **View** (zoom, fullscreen,
   page-turn sound), and **Go** (first/previous/next/last page).
 - Navigation: next, previous, go-to-page input, Home/End, arrow keys,

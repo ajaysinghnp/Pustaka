@@ -54,20 +54,23 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
 - Paper page turns cast soft shadows on the pages underneath, show a thin
   edge-on paper ribbon at the midpoint, and expose a preview sliver of the page
   beneath at the outer edge.
-- Hardcovers behave as rigid boards: opening/closing lifts the cover around
-  the spine with visible board-edge thickness and shadow, without paper curl,
-  stretching, or dog-ear flipping. Cover faces use the same metadata plate as
-  the closed shell, so the cover never shows PDF page artwork.
+- Hardcovers behave as rigid planes rotating around the spine hinge:
+  opening/closing rotates the entire cover plane around its binding edge with
+  width foreshortening, a slight perspective height change, moving board-edge
+  thickness, hinge shading, and cast shadow, without paper curl or dog-ear
+  flipping. Cover faces use the same metadata plate as the closed shell, so
+  the cover never shows PDF page artwork.
 - On open spreads, hovering a page corner shows a dog-ear paper fold trigger
   and hovering an outer side edge peels a paper slice to preview the adjacent
   page. At the first or last spread, the adjacent page is a synthetic cover, so
   the preview shows a cover-colored sliver rather than an empty page.
 - On a resting hardcover, the closed book is rendered as a separate rigid
-  cover shell over an inside page block; hovering any corner/side lifts the
-  whole free board edge around the spine (shell, spine, tooling, and metadata
-  plate together) and reveals the actual first interior page (front cover) or
-  last interior page (back cover) beneath. After the cover opens, pages behave
-  as normal. All triggers are clickable.
+  cover shell over an inside page block; hovering any corner/side swings the
+  whole rigid board plane around the spine (shell, spine, tooling, and metadata
+  plate together, with perspective shading and free-edge thickness) and reveals
+  the actual first interior page (front cover) or last interior page (back
+  cover) beneath. After the cover opens, pages behave as normal. All triggers
+  are clickable.
 - Closed cover/back-cover states keep the page block slim rather than showing
   a thick stack of pages behind the cover.
 - Starting a turn plays a short paper-swish sound. The toolbar shows

@@ -35,11 +35,13 @@
   `FrontCover -> 0-1 -> 2-3 -> ... -> BackCover`; single-page sequence
   `FrontCover -> 0 -> ... -> N-1 -> BackCover`.
 - [x] Page-flip animation (forward/backward spine-axis paper turn with shading,
-  cast shadows, and paper-edge treatment; cover/back-cover transitions lift as
-  rigid boards with board-edge thickness; curl mesh and drag polish pending).
+  cast shadows, and paper-edge treatment; cover/back-cover transitions rotate
+  the full rigid cover plane around the spine hinge with foreshortening,
+  perspective scale, board-edge thickness, and edge-on cross-section; curl mesh
+  and drag polish pending).
 - [x] Corner/side page-turn interaction in two-page mode (open-spread corner
-  dog-ears and outer side-edge peel previews + click; resting hardcovers lift
-  the free rigid board edge; drag pending).
+  dog-ears and outer side-edge peel previews + click; resting hardcovers swing
+  the whole rigid board plane around the spine; drag pending).
 - [x] Dockable toolbar (top/left/right/bottom/floating picker).
 - [x] Page cache for instant revisits (adjacent-page prefetch pending).
 - [x] Page-turn sound with toolbar/`M` toggle and persisted preference.
