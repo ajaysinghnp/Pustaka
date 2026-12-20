@@ -317,19 +317,26 @@ component EdgeShadow inherits Rectangle {
         : @linear-gradient(90deg, #0000009c 0%, #00000066 34%, #0000001c 76%, #00000000 100%);
 }
 
-component CoverFrame inherits Rectangle {
+component CoverPlate inherits Rectangle {
+    in property <string> title: "";
+    in property <string> author: "";
+    in property <string> meta: "";
     in property <bool> back: false;
     in property <bool> spine-right: false;
 
+    clip: true;
+    border-radius: 6px;
+    background: @linear-gradient(145deg, #533024 0%, #3a2019 40%, #281410 74%, #3b211b 100%);
+
     // Soft spine-side falloff.
     Rectangle {
-        x: root.spine-right ? parent.width - 26px : 0px;
+        x: 0px;
         y: 0px;
-        width: 26px;
+        width: 100%;
         height: 100%;
         background: root.spine-right
-            ? @linear-gradient(90deg, #00000000 0%, #00000066 100%)
-            : @linear-gradient(90deg, #00000066 0%, #00000000 100%);
+            ? @linear-gradient(90deg, #00000000 0%, #00000000 74%, #00000060 100%)
+            : @linear-gradient(90deg, #00000060 0%, #00000000 26%, #00000000 100%);
     }
 
     // Tooled border rules.
@@ -375,6 +382,69 @@ component CoverFrame inherits Rectangle {
             ? @linear-gradient(135deg, #ffffff0a 0%, #ffffff00 38%, #00000038 100%)
             : @linear-gradient(120deg, #ffffff12 0%, #ffffff00 45%, #00000028 100%);
     }
+
+    // Document metadata stamped on the cover.
+    VerticalLayout {
+        x: 30px;
+        y: 32px;
+        width: max(0px, parent.width - 60px);
+        height: max(0px, parent.height - 64px);
+        spacing: 7px;
+        alignment: center;
+
+        Text {
+            text: "PUSTAKA";
+            color: #d8b878;
+            font-size: max(8px, min(13px, root.width * 0.026));
+            font-weight: 700;
+            letter-spacing: 3px;
+            horizontal-alignment: center;
+        }
+
+        Rectangle {
+            width: 44px;
+            height: 1px;
+            background: #c9a45c99;
+        }
+
+        Text {
+            text: root.title;
+            color: #f4e9d8;
+            font-size: root.back
+                ? max(13px, min(22px, root.width * 0.044))
+                : max(16px, min(32px, root.width * 0.066));
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            max-lines: 3;
+            overflow: elide;
+        }
+
+        if root.author != "" : Text {
+            text: root.author;
+            color: #d9bd90;
+            font-size: max(10px, min(15px, root.width * 0.032));
+            font-italic: true;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+        }
+
+        if root.meta != "" : Text {
+            text: root.meta;
+            color: #b99c73;
+            font-size: max(9px, min(12px, root.width * 0.026));
+            horizontal-alignment: center;
+        }
+
+        if root.back : Text {
+            text: "PDF Flipbook Reader";
+            color: #8f7354;
+            font-size: max(8px, min(11px, root.width * 0.024));
+            horizontal-alignment: center;
+        }
+    }
 }
 
 // A closed hardcover book: the rigid cover board (leather rim, spine,
@@ -382,7 +452,9 @@ component CoverFrame inherits Rectangle {
 // lifts around the spine on hover. This keeps the hard shell separate from
 // the pages that turn inside it.
 component ClosedHardcover inherits Rectangle {
-    in property <image> cover-page;
+    in property <string> title: "";
+    in property <string> author: "";
+    in property <string> meta: "";
     in property <image> inside-page;
     in property <bool> back: false;
     in property <bool> spine-right: false;
@@ -523,21 +595,15 @@ component ClosedHardcover inherits Rectangle {
             if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
             if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
 
-            // Printed cover artwork set into the board rim.
-            Image {
+            // Metadata cover plate set into the board rim.
+            CoverPlate {
                 x: root.art-x;
                 y: root.art-y;
                 width: root.art-width;
                 height: root.art-height;
-                source: root.cover-page;
-                image-fit: fill;
-            }
-
-            CoverFrame {
-                x: root.art-x;
-                y: root.art-y;
-                width: root.art-width;
-                height: root.art-height;
+                title: root.title;
+                author: root.author;
+                meta: root.meta;
                 back: root.back;
                 spine-right: root.spine-right;
             }
@@ -747,6 +813,8 @@ export component MainWindow inherits Window {
     in-out property <image> old-right-page;
     in-out property <image> peek-next-right;
     in-out property <image> peek-prev-left;
+    in-out property <bool> peek-next-cover: false;
+    in-out property <bool> peek-prev-cover: false;
     in-out property <bool> spread: false;
     in-out property <bool> flipping: false;
     in-out property <float> flip-progress: 0.0;
@@ -763,6 +831,8 @@ export component MainWindow inherits Window {
     in-out property <float> book-aspect: 0.7071;
     in-out property <string> page-label: "— / —";
     in-out property <string> doc-title: "Pustaka";
+    in-out property <string> doc-author: "";
+    in-out property <string> doc-meta: "";
     in-out property <string> status-text: "";
     in-out property <string> page-input: "1";
     in-out property <bool> can-prev: false;
@@ -920,23 +990,24 @@ export component MainWindow inherits Window {
 
     // Book geometry states. A spread-mode document starts and ends on single
     // hardcover pages; opening/closing transitions expand/shrink the footprint.
-    property <bool> opening-single: root.cover-opening || root.back-opening;
-    property <bool> closing-single: root.cover-closing || root.back-closing;
+    property <bool> opening-single: root.spread && (root.cover-opening || root.back-opening);
+    property <bool> closing-single: root.spread && (root.cover-closing || root.back-closing);
     property <bool> single-transition: root.opening-single || root.closing-single;
-    // Covers are rigid boards: they lift around the hinge instead of curling.
-    property <bool> hardcover-turn: root.single-transition || root.single-turn;
-    property <bool> closed-single: root.spread && (root.at-cover || root.at-back-cover) && !root.flipping;
+    // Covers are rigid synthetic boards: they turn/lift without paper curl.
+    property <bool> cover-transition: root.cover-opening || root.cover-closing || root.back-opening || root.back-closing;
+    property <bool> single-cover: !root.spread && root.cover-transition;
+    property <bool> hardcover-turn: root.single-transition || root.single-turn || root.cover-transition;
+    // Closed synthetic hardcovers render in both spread and single layouts.
+    property <bool> closed-single: (root.at-cover || root.at-back-cover) && !root.flipping;
     property <bool> open-spread: root.spread && !root.closed-single && !root.single-transition && !root.single-turn;
     property <float> geometry-factor: root.opening-single
         ? 1.0 + root.flip-progress
         : (root.closing-single ? 2.0 - root.flip-progress : (root.open-spread ? 2.0 : 1.0));
     property <float> display-aspect: root.book-aspect * root.geometry-factor;
-    property <bool> spine-on-right: root.spread && (
-        root.back-opening
+    property <bool> spine-on-right: root.back-opening
         || root.back-closing
         || (!root.flipping && root.at-back-cover)
-        || (root.single-turn && (root.flip-forward ? root.flip-progress >= 0.5 : root.flip-progress < 0.5))
-    );
+        || (root.spread && root.single-turn && (root.flip-forward ? root.flip-progress >= 0.5 : root.flip-progress < 0.5));
 
     VerticalLayout {
         spacing: 0px;
@@ -1068,11 +1139,13 @@ export component MainWindow inherits Window {
                         property <float> lift: Math.sin(self.flip-angle);
                         property <float> turn: Math.abs(self.turn-cos);
                         property <length> unit-width: page.height * root.book-aspect;
-                        property <length> spine-x: root.cover-opening
-                            ? root.flip-progress * page.unit-width
-                            : (root.cover-closing
-                                ? (1.0 - root.flip-progress) * page.unit-width
-                                : ((root.back-opening || root.back-closing || root.open-spread) ? page.unit-width : 0px));
+                        property <length> spine-x: root.spread
+                            ? (root.cover-opening
+                                ? root.flip-progress * page.unit-width
+                                : (root.cover-closing
+                                    ? (1.0 - root.flip-progress) * page.unit-width
+                                    : ((root.back-opening || root.back-closing || root.open-spread) ? page.unit-width : 0px)))
+                            : 0px;
                         property <length> sheet-width: root.hardcover-turn
                             ? max(4px, page.unit-width * page.turn)
                             : page.unit-width * page.turn;
@@ -1094,13 +1167,26 @@ export component MainWindow inherits Window {
 
                         property <bool> show-front-face: root.flipping && root.flip-progress < 0.5;
                         property <bool> show-back-face: root.flipping && root.flip-progress >= 0.5;
+                        property <bool> single-cover-mirrored: root.single-cover && (root.back-opening || root.back-closing);
+                        property <length> single-cover-x: self.single-cover-mirrored
+                            ? page.width - page.sheet-width
+                            : 0px;
+                        // In single-page mode only the cover slab turns; the
+                        // interior page stays static underneath it.
+                        property <bool> single-cover-sheet-visible: !root.single-cover
+                            || (root.flip-progress < 0.5
+                                ? (root.cover-opening || root.back-opening)
+                                : (root.cover-closing || root.back-closing));
+                        property <length> single-cover-shadow-x: self.single-cover-mirrored
+                            ? page.width - page.sheet-width - page.shadow-width
+                            : page.sheet-width;
                         property <length> front-x: root.spread
                             ? (root.opening-single
                                 ? (root.cover-opening ? page.spine-x : page.spine-x - page.sheet-width)
                                 : (root.closing-single
                                     ? (root.cover-closing ? page.spine-x - page.sheet-width : page.spine-x)
                                     : (root.flip-forward ? page.spine-x : page.spine-x - page.sheet-width)))
-                            : 0px;
+                            : page.single-cover-x;
                         property <bool> front-on-left: root.spread && (
                             root.cover-closing
                             || (root.back-opening)
@@ -1119,7 +1205,7 @@ export component MainWindow inherits Window {
                                     : (root.closing-single
                                         ? (root.cover-closing ? page.spine-x : page.spine-x - page.sheet-width)
                                         : (root.flip-forward ? page.spine-x - page.sheet-width : page.spine-x))))
-                            : 0px;
+                            : page.single-cover-x;
                         property <bool> back-on-left: root.spread && (
                             root.cover-opening
                             || root.back-closing
@@ -1195,14 +1281,16 @@ export component MainWindow inherits Window {
                                 y: 0px;
                                 width: root.open-spread ? page.unit-width : page.width;
                                 height: 100%;
-                                source: root.flipping && root.flip-forward && root.spread
+                                source: root.single-cover && (root.cover-closing || root.back-closing)
                                     ? root.old-left-page
-                                    : root.left_page;
+                                    : (root.flipping && root.flip-forward && root.spread
+                                        ? root.old-left-page
+                                        : root.left_page);
                                 image-fit: fill;
                             }
 
                             // Left page base for mirrored back-cover opening.
-                            if root.back-opening : Image {
+                            if root.spread && root.back-opening : Image {
                                 x: 0px;
                                 y: 0px;
                                 width: page.unit-width;
@@ -1212,7 +1300,7 @@ export component MainWindow inherits Window {
                             }
 
                             // Left page base for mirrored back-cover closing.
-                            if root.back-closing : Image {
+                            if root.spread && root.back-closing : Image {
                                 x: 0px;
                                 y: 0px;
                                 width: page.unit-width;
@@ -1223,7 +1311,7 @@ export component MainWindow inherits Window {
 
                             // Right-hand slot base (target right on opening,
                             // old right on closing, normal next/old spread).
-                            if root.open-spread || root.cover-opening || root.cover-closing : Image {
+                            if root.spread && (root.open-spread || root.cover-opening || root.cover-closing) : Image {
                                 x: page.spine-x;
                                 y: 0px;
                                 width: page.unit-width;
@@ -1357,17 +1445,17 @@ export component MainWindow inherits Window {
                                 strength: page.lift * 0.72;
                                 dark-right: true;
                             }
-                            if root.flipping && (!root.spread || root.single-turn) : EdgeShadow {
-                                x: page.sheet-width;
+                            if root.flipping && (!root.spread || root.single-turn) && page.single-cover-sheet-visible : EdgeShadow {
+                                x: page.single-cover-shadow-x;
                                 shadow-width: page.shadow-width;
                                 strength: page.lift * 0.72;
-                                dark-right: false;
+                                dark-right: page.single-cover-mirrored;
                             }
 
                             // -----------------------------------------------
                             // Turning sheet: front face (lift) then back face
                             // -----------------------------------------------
-                            if page.show-front-face : Rectangle {
+                            if page.show-front-face && !(root.single-cover && (root.cover-closing || root.back-closing)) : Rectangle {
                                 x: page.front-x;
                                 y: page.sheet-y;
                                 width: page.sheet-width;
@@ -1377,7 +1465,21 @@ export component MainWindow inherits Window {
                                 drop-shadow-blur: 9px;
                                 drop-shadow-offset-y: 4px;
 
-                                Image {
+                                // Cover-opening faces show the rigid metadata board,
+                                // anchored at its spine and clipped as it turns.
+                                if root.cover-opening || root.back-opening : CoverPlate {
+                                    x: root.back-opening ? parent.width - page.unit-width : 0px;
+                                    y: 0px;
+                                    width: page.unit-width;
+                                    height: parent.height;
+                                    title: root.doc-title;
+                                    author: root.doc-author;
+                                    meta: root.doc-meta;
+                                    back: root.back-opening;
+                                    spine-right: root.back-opening;
+                                }
+
+                                if !root.cover-opening && !root.back-opening : Image {
                                     x: 0px;
                                     y: 0px;
                                     width: 100%;
@@ -1415,31 +1517,6 @@ export component MainWindow inherits Window {
                                     background: #fff6e6b8;
                                 }
 
-                                if root.cover-opening : CoverFrame {
-                                    x: 0px;
-                                    y: 0px;
-                                    width: 100%;
-                                    height: 100%;
-                                    back: false;
-                                    spine-right: false;
-                                }
-                                if root.back-opening : CoverFrame {
-                                    x: 0px;
-                                    y: 0px;
-                                    width: 100%;
-                                    height: 100%;
-                                    back: true;
-                                    spine-right: true;
-                                }
-                                if root.single-turn : CoverFrame {
-                                    x: 0px;
-                                    y: 0px;
-                                    width: 100%;
-                                    height: 100%;
-                                    back: !root.flip-forward;
-                                    spine-right: !root.flip-forward;
-                                }
-
                                 // Rigid hardcover board thickness on the free edge.
                                 if root.hardcover-turn : Rectangle {
                                     x: page.front-on-left ? 0px : parent.width - 5px;
@@ -1452,7 +1529,7 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            if page.show-back-face : Rectangle {
+                            if page.show-back-face && !(root.single-cover && (root.cover-opening || root.back-opening)) : Rectangle {
                                 x: page.back-x;
                                 y: page.sheet-y;
                                 width: page.sheet-width;
@@ -1462,7 +1539,20 @@ export component MainWindow inherits Window {
                                 drop-shadow-blur: 9px;
                                 drop-shadow-offset-y: 4px;
 
-                                Image {
+                                // Cover-closing faces show the cover board returning.
+                                if root.cover-closing || root.back-closing : CoverPlate {
+                                    x: root.back-closing ? parent.width - page.unit-width : 0px;
+                                    y: 0px;
+                                    width: page.unit-width;
+                                    height: parent.height;
+                                    title: root.doc-title;
+                                    author: root.doc-author;
+                                    meta: root.doc-meta;
+                                    back: root.back-closing;
+                                    spine-right: root.back-closing;
+                                }
+
+                                if !root.cover-closing && !root.back-closing : Image {
                                     x: 0px;
                                     y: 0px;
                                     width: 100%;
@@ -1498,31 +1588,6 @@ export component MainWindow inherits Window {
                                     height: 100%;
                                     opacity: 0.32 + page.lift * 0.45;
                                     background: #fff6e6b8;
-                                }
-
-                                if root.cover-closing : CoverFrame {
-                                    x: 0px;
-                                    y: 0px;
-                                    width: 100%;
-                                    height: 100%;
-                                    back: false;
-                                    spine-right: false;
-                                }
-                                if root.back-closing : CoverFrame {
-                                    x: 0px;
-                                    y: 0px;
-                                    width: 100%;
-                                    height: 100%;
-                                    back: true;
-                                    spine-right: true;
-                                }
-                                if root.single-turn : CoverFrame {
-                                    x: 0px;
-                                    y: 0px;
-                                    width: 100%;
-                                    height: 100%;
-                                    back: root.flip-forward;
-                                    spine-right: root.flip-forward;
                                 }
 
                                 // Rigid hardcover board thickness on the free edge.
@@ -1583,8 +1648,15 @@ export component MainWindow inherits Window {
                                 height: 100%;
                                 clip: true;
 
-                                // Sliver of the page that will sit underneath.
-                                Image {
+                                // Sliver of the page (or synthetic cover) underneath.
+                                if root.peek-next-cover : Rectangle {
+                                    x: parent.width - page.unit-width;
+                                    y: 0px;
+                                    width: page.unit-width;
+                                    height: 100%;
+                                    background: @linear-gradient(145deg, #4b2b22 0%, #24120f 100%);
+                                }
+                                if !root.peek-next-cover : Image {
                                     x: parent.width - page.unit-width;
                                     y: 0px;
                                     width: page.unit-width;
@@ -1647,8 +1719,15 @@ export component MainWindow inherits Window {
                                 height: 100%;
                                 clip: true;
 
-                                // Sliver of the previous page underneath.
-                                Image {
+                                // Sliver of the previous page (or synthetic cover) underneath.
+                                if root.peek-prev-cover : Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: page.unit-width;
+                                    height: 100%;
+                                    background: @linear-gradient(145deg, #4b2b22 0%, #24120f 100%);
+                                }
+                                if !root.peek-prev-cover : Image {
                                     x: 0px;
                                     y: 0px;
                                     width: page.unit-width;
@@ -1713,7 +1792,9 @@ export component MainWindow inherits Window {
                             y: -18px;
                             width: page.width + 52px;
                             height: page.height + 36px;
-                            cover-page: root.left_page;
+                            title: root.doc-title;
+                            author: root.doc-author;
+                            meta: root.doc-meta;
                             inside-page: root.spine-on-right ? root.peek-prev-left : root.peek-next-right;
                             back: root.at-back-cover;
                             spine-right: root.spine-on-right;

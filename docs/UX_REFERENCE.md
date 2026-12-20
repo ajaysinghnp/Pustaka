@@ -43,25 +43,31 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
 
 ## Hardcover reading details
 
-- In two-page mode, the first page is shown as a single closed front cover.
-  Turning it opens into the first interior spread; even page counts finish on a
-  single closed back cover with the spine mirrored to the right.
+- The book starts and ends on synthetic hardcovers built from document
+  metadata (title, author, page count), not PDF content. In two-page mode the
+  sequence is `FrontCover -> 0-1 -> 2-3 -> ... -> BackCover`; an odd page count
+  ends with the last page alone before the back cover. Single-page mode is
+  `FrontCover -> 0 -> 1 -> ... -> N-1 -> BackCover`. Every PDF page, including
+  the first and last, appears inside the book. The back cover mirrors its spine
+  to the right.
 - A visible center gutter/binding anchors open spreads.
 - Paper page turns cast soft shadows on the pages underneath, show a thin
   edge-on paper ribbon at the midpoint, and expose a preview sliver of the page
   beneath at the outer edge.
 - Hardcovers behave as rigid boards: opening/closing lifts the cover around
   the spine with visible board-edge thickness and shadow, without paper curl,
-  stretching, or dog-ear flipping. Two-page documents transition directly
-  between the front and back covers the same way.
+  stretching, or dog-ear flipping. Cover faces use the same metadata plate as
+  the closed shell, so the cover never shows PDF page artwork.
 - On open spreads, hovering a page corner shows a dog-ear paper fold trigger
   and hovering an outer side edge peels a paper slice to preview the adjacent
-  page. On a resting hardcover, the closed book is rendered as a separate rigid
+  page. At the first or last spread, the adjacent page is a synthetic cover, so
+  the preview shows a cover-colored sliver rather than an empty page.
+- On a resting hardcover, the closed book is rendered as a separate rigid
   cover shell over an inside page block; hovering any corner/side lifts the
-  whole free board edge around the spine (shell, spine, tooling, and cover art
-  together) and reveals the inside page beneath, instead of showing a paper
-  curl. After the cover opens, pages behave as normal. All triggers are
-  clickable.
+  whole free board edge around the spine (shell, spine, tooling, and metadata
+  plate together) and reveals the actual first interior page (front cover) or
+  last interior page (back cover) beneath. After the cover opens, pages behave
+  as normal. All triggers are clickable.
 - Closed cover/back-cover states keep the page block slim rather than showing
   a thick stack of pages behind the cover.
 - Starting a turn plays a short paper-swish sound. The toolbar shows

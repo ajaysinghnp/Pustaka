@@ -142,7 +142,14 @@ pub struct ReaderState {
     pub view_mode: ViewMode,
     /// Whether the current layout shows two pages.
     pub spread: bool,
-    /// Pages currently visible, in reading order.
+    /// True when the book is closed on its synthetic front cover. No PDF page
+    /// is visible in this state; `visible_pages` is empty.
+    pub at_front_cover: bool,
+    /// True when the book is closed on its synthetic back cover. No PDF page
+    /// is visible in this state; `visible_pages` is empty.
+    pub at_back_cover: bool,
+    /// Pages currently visible, in reading order. Empty while resting on a
+    /// synthetic front/back cover.
     pub visible_pages: Vec<PageIndex>,
     pub zoom: ZoomMode,
     pub rotation: u16,

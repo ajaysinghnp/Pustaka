@@ -73,10 +73,12 @@ Actions (initial):
 - `current_page`
 - `page_count`
 - `view_mode`
+- `spread` (whether the current layout shows two pages)
+- `at_front_cover` / `at_back_cover` (synthetic covers; no PDF page is visible)
+- `visible_pages[]` (current visible interior pages; empty while on a cover)
 - `zoom`
 - `rotation`
 - `can_next/can_prev`
-- `spread_pages[]` (current visible pages)
 
 ### 5. Search (Phase 1.x)
 - `search(session|handle, query, options) -> SearchResults`

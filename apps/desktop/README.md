@@ -46,20 +46,24 @@ feature in `pdfium-render = "=0.9.7"`.
   welcome page.
 - Metadata title/author and page count; encrypted PDFs report a password error.
 - Single-page / two-page spread auto layout (breakpoint 906 logical px).
-- Hardcover book shell with a closed front cover and (for even page counts) a
-  mirrored closed back cover. Spread mode opens from the single cover into
-  spreads (`1-2`, `3-4`, ...), then closes onto the single back cover.
+- Hardcover book shell with synthetic front and back covers built from
+  document metadata (title, author, page count). Covers contain no PDF page:
+  spread mode runs `FrontCover -> 1-2 -> 3-4 -> ... -> BackCover` and single
+  mode runs `FrontCover -> 1 -> 2 -> ... -> N -> BackCover`, so the first and
+  last PDF pages are always real interior content. The back cover mirrors its
+  spine to the right.
 - Center binding gutter, directional face shading, paper edges, and a slim
   hardcover frame around the resting page block.
 - Page-turn animation with cast shadows and an edge-on paper ribbon for paper
   pages; hardcover front/back covers lift as rigid boards with visible board
   thickness instead of paper curl/fold.
 - Hover triggers in two-page mode: open-spread corners show dog-ear folds and
-  outer edges peel back to preview a sliver of the adjacent page. Closed
-  hardcovers render as two separate layers: the pages stay in an inside page
-  block while a rigid cover shell (leather board, spine, tooling, printed cover
-  art, board-edge thickness) sits on top; any corner/side hover lifts that free
-  board edge around the spine and reveals the inside page beneath.
+  outer edges peel back to preview a sliver of the adjacent page (a cover-colored
+  sliver at the first/last spread). Closed hardcovers render as two separate
+  layers: the pages stay in an inside page block while a rigid cover shell
+  (leather board, spine, tooling, metadata cover plate, board-edge thickness)
+  sits on top; any corner/side hover lifts that free board edge around the spine
+  and reveals the actual first or last interior page beneath.
 - Native menu bar: **File** (Open PDF, Home, Quit), **View** (zoom, fullscreen,
   page-turn sound), and **Go** (first/previous/next/last page).
 - Navigation: next, previous, go-to-page input, Home/End, arrow keys,

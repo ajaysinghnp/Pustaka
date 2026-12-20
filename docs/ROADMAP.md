@@ -29,9 +29,11 @@
   page navigation).
 
 ### Milestone 3 — Flipbook UX
-- [x] Hardcover book presentation (board, spine, page-stack edges, cover frame).
-- [x] Closed front cover and mirrored back-cover states with spread-aware
-  pagination (single cover -> spreads -> single back cover for even page counts).
+- [x] Hardcover book presentation (board, spine, page-stack edges, metadata cover plate).
+- [x] Synthetic front/back hardcovers built from document metadata, with all PDF
+  pages (including first and last) as interior content. Spread sequence
+  `FrontCover -> 0-1 -> 2-3 -> ... -> BackCover`; single-page sequence
+  `FrontCover -> 0 -> ... -> N-1 -> BackCover`.
 - [x] Page-flip animation (forward/backward spine-axis paper turn with shading,
   cast shadows, and paper-edge treatment; cover/back-cover transitions lift as
   rigid boards with board-edge thickness; curl mesh and drag polish pending).
