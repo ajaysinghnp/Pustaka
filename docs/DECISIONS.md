@@ -110,21 +110,25 @@ Status values: `proposed`, `accepted`, `superseded`.
 ## D-007 — Page-turn sound playback
 
 - **Status:** accepted
-- **Date:** 2026-12-19
-- **Context:** Page-turn sound is a requested flipbook UX detail. It must not stall page turns, must work across desktop OSes, and must degrade cleanly on machines without an audio output device.
-- **Decision:** Embed a small procedurally generated mono 44.1 kHz WAV in `shared/assets/sounds/page-turn.wav` and play it through `rodio`/`cpal` inside the `platform/desktop` adapter behind `PageTurnSound`.
+- **Date:** 2026-12-19 (revised 2026-12-20)
+- **Context:** Page-turn sound is a requested flipbook UX detail. It must not stall page turns, must work across desktop OSes, and must degrade cleanly on machines without an audio output device. The original single synthesized swish felt mechanical on every flip; recorded paper foley with several variants sounds more natural and avoids repetition fatigue.
+- **Decision:** Embed five short page-turn foley clips (`page-turn-1.wav`..`page-turn-5.wav`, mono 44.1 kHz 16-bit PCM WAV, ~260 KB total) in `shared/assets/sounds/` and play them through `rodio`/`cpal` inside the `platform/desktop` adapter behind `PageTurnSound`.
+  - Each trigger picks a random clip, never repeating the immediately previous pick, so consecutive turns vary naturally.
   - Playback runs on a dedicated audio worker thread; the UI only sends a non-blocking trigger when a flip actually starts.
   - Triggers coalesce and audio-device/decoder failures are ignored so the reader keeps working silently.
   - The shell exposes a **Sound/Muted** toolbar toggle and `M` shortcut; the choice is saved via `Preferences` in the app data directory (enabled by default).
 - **Why:**
   - No UI frame stalls or per-OS shell commands.
-  - Small generated asset avoids licensing/provenance issues and large media files.
+  - Recorded paper foley (Pixabay Content License; sources, edits, and license are recorded in `shared/assets/sounds/README.md`) sounds more natural than the earlier procedural noise swish.
+  - Small trimmed mono WAVs keep asset size modest while randomized variants break the single-sample loop.
   - Toggle is discoverable and persistent.
 - **Alternatives considered:**
+  - **Keep the single procedural swish** — rejected (same sound on every turn felt repetitive and synthetic).
   - **Play via OS commands (`afplay`, PowerShell, `aplay`)** — rejected (inconsistent availability, latency, process spawning).
   - **No runtime audio dependency** — rejected (per-OS native audio bindings would add more custom unsafe code than reusing `cpal`).
 - **Consequences:**
   - Linux builds need ALSA development headers (`libasound2-dev`/`alsa-lib-devel`); runtime needs an ALSA/PulseAudio output.
+  - Audio assets carry third-party license/provenance; attribution and source links stay in `shared/assets/sounds/README.md`.
   - Volume control and alternate sound themes remain future polish.
 ## D-008 — Native desktop menu bar
 

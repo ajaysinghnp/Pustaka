@@ -73,7 +73,8 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   are clickable.
 - Closed cover/back-cover states keep the page block slim rather than showing
   a thick stack of pages behind the cover.
-- Starting a turn plays a short paper-swish sound. The toolbar shows
+- Starting a turn plays a short paper-foley swish, randomly chosen from a small
+  set of natural recordings so consecutive turns vary. The toolbar shows
   **Sound**/**Muted** (and `M` toggles it); the preference persists across
   launches and the app stays quiet if no audio output is available.
 - Desktop provides a native menu bar with **File** (Open PDF, Home, Quit),

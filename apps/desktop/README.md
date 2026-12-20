@@ -74,10 +74,10 @@ feature in `pdfium-render = "=0.9.7"`.
   fullscreen or closes the dock picker.
 - Dockable toolbar: top, left, right, bottom, or floating (via the Dock picker).
 - Zoom in/out/reset (50%–300%), fullscreen, resizable window with maximize.
-- Page-turn sound: a short embedded paper-swish WAV plays on a dedicated audio
-  thread when a flip starts. Toggle it with the **Sound/Muted** toolbar button
-  or `M`; the preference is saved in the app data directory. Missing audio
-  devices are handled silently.
+- Page-turn sound: five embedded paper-foley WAVs play on a dedicated audio
+  thread when a flip starts, chosen at random without immediate repeats.
+  Toggle it with the **Sound/Muted** toolbar button or `M`; the preference is
+  saved in the app data directory. Missing audio devices are handled silently.
 - Per-page bitmap cache (LRU, bounded by page count and byte budget) so page
   turns and resizes do not re-render pages or re-copy buffers.
 
