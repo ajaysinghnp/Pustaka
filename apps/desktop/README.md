@@ -81,9 +81,10 @@ feature in `pdfium-render = "=0.9.7"`.
   page snippets with direct page jumps, and normalized yellow highlight
   overlays on visible pages (active match stronger; hidden during flips and
   synthetic covers). `Esc` closes search.
-- Modern grouped toolbar (primary actions, page navigation, zoom, and
-  view/window pills) with compact mode for narrower windows; dockable at top,
-  left, right, bottom, or floating (via the Dock picker).
+- Modern grouped icon toolbar (primary actions, page navigation, zoom, and
+  view/window pills) with hover tooltips showing each action and its shortcut.
+  Compact mode fits narrower windows; dockable at top, left, right, bottom, or
+  floating (via the Dock picker).
 - About / shortcuts dialog accessible from the toolbar, welcome page, and
   **Help > About Pustaka**, showing version, license, repository, credits, and
   keyboard shortcuts.

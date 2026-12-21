@@ -82,9 +82,10 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   (zoom, fullscreen, page-turn sound), **Go** (first/previous/next/last page),
   and **Help** (Keyboard Shortcuts, About Pustaka), complementing toolbar,
   keyboard, and page-area controls.
-- The toolbar is organized into compact grouped pills (primary actions, page
-  navigation, zoom, and view/window controls) that adapt at narrower widths and
-  keep all top/left/right/bottom/floating dock positions.
+- The toolbar is organized into compact grouped pills of icon-only controls
+  (primary actions, page navigation, zoom, and view/window controls) with hover
+  tooltips naming each action and shortcut. It adapts at narrower widths and
+  keeps all top/left/right/bottom/floating dock positions.
 - Document search opens a right-side drawer (`Ctrl/Cmd+F`, toolbar **Find**, or
   **Edit > Find in Document**) with a query field, match-case/whole-word
   options, match count, previous/next navigation (`F3`/`Shift+F3`), and

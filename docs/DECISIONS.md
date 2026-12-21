@@ -214,7 +214,7 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Date:** 2026-12-21
 - **Context:** The desktop toolbar had grown into a flat row of individual controls, discoverability of version/license/shortcuts was limited, and vertical arrow keys were unused while Left/Right already navigated pages.
 - **Decision:** Modernize desktop chrome while preserving existing commands and dock positions.
-  - Group toolbar controls into compact `ToolGroup` pills (primary actions, page navigation, zoom, view/window) with an inline spacer and a compact-width mode; keep top/left/right/bottom/floating dock placements and all existing callbacks.
+  - Group toolbar controls into compact `ToolGroup` pills (primary actions, page navigation, zoom, view/window) with icon-only buttons and hover tooltips naming each action/shortcut, plus a compact-width mode; keep top/left/right/bottom/floating dock placements and all existing callbacks.
   - Extend the native menu bar (D-008) with **Edit** (Find in Document, Find Next/Previous, Close Search) and **Help** (Keyboard Shortcuts, About Pustaka), plus search/zoom/shortcut entries in existing menus.
   - Add an **About** dialog accessible from the toolbar, welcome page, and Help menu showing app name, version (`CARGO_PKG_VERSION`), license (`MIT OR Apache-2.0` workspace metadata), repository, credits, and a keyboard shortcut reference.
   - Map `UpArrow` to zoom in and `DownArrow` to zoom out in the root key handler and while the search field is focused; preserve Left/Right/PageUp/PageDown/Space/Home/End navigation and existing zoom/fullscreen/sound shortcuts.
