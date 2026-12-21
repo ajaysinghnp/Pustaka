@@ -67,12 +67,26 @@ feature in `pdfium-render = "=0.9.7"`.
   sits on top; any corner/side hover swings the whole rigid board plane around
   its spine hinge (artwork foreshortens with the plane) and reveals the actual
   first or last interior page beneath.
-- Native menu bar: **File** (Open PDF, Home, Quit), **View** (zoom, fullscreen,
-  page-turn sound), and **Go** (first/previous/next/last page).
-- Navigation: next, previous, go-to-page input, Home/End, arrow keys,
-  PageUp/PageDown, Space, `F`/`F11` fullscreen, `M` sound toggle, `Esc` exits
-  fullscreen or closes the dock picker.
-- Dockable toolbar: top, left, right, bottom, or floating (via the Dock picker).
+- Native menu bar: **File** (Open PDF, Home, Quit), **Edit** (Find in Document,
+  Find Next/Previous, Close Search), **View** (zoom, fullscreen, page-turn
+  sound, search), **Go** (first/previous/next/last page), and **Help**
+  (Keyboard Shortcuts, About Pustaka).
+- Navigation: next, previous, go-to-page input, Home/End, Left/Right arrows,
+  PageUp/PageDown, Space, Up/Down arrows zoom in/out, `+`/`-`/`0` zoom/reset,
+  `F`/`F11` fullscreen, `M` sound toggle, `Esc` closes About/search/dock menu or
+  exits fullscreen.
+- Document-wide text search (`Ctrl/Cmd+F`, toolbar **Find**, or **Edit >
+  Find in Document**): search drawer with live query, match-case and whole-word
+  toggles, match count summary, previous/next (`F3` / `Shift+F3`), clickable
+  page snippets with direct page jumps, and normalized yellow highlight
+  overlays on visible pages (active match stronger; hidden during flips and
+  synthetic covers). `Esc` closes search.
+- Modern grouped toolbar (primary actions, page navigation, zoom, and
+  view/window pills) with compact mode for narrower windows; dockable at top,
+  left, right, bottom, or floating (via the Dock picker).
+- About / shortcuts dialog accessible from the toolbar, welcome page, and
+  **Help > About Pustaka**, showing version, license, repository, credits, and
+  keyboard shortcuts.
 - Zoom in/out/reset (50%–300%), fullscreen, resizable window with maximize.
 - Page-turn sound: five embedded paper-foley WAVs play on a dedicated audio
   thread when a flip starts, chosen at random without immediate repeats.
@@ -83,9 +97,10 @@ feature in `pdfium-render = "=0.9.7"`.
 
 ## Layout
 
-- `ui/main.slint` — window, welcome page, toolbar, book stage, status bar.
-- `src/app.rs` — welcome/recents model, engine/session wiring, page cache,
-  rendering to Slint images.
+- `ui/main.slint` — window, welcome page, grouped toolbar, search drawer,
+  About dialog, book stage, status bar.
+- `src/app.rs` — welcome/recents model, engine/session wiring, search drawer
+  state/highlight models, page cache, rendering to Slint images.
 - `src/main.rs` — bootstrap + shared 16 ms timer.
 
 ## Next steps

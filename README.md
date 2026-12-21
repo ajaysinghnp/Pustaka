@@ -27,7 +27,9 @@ the first recent item; clicking it or any recent entry opens the document. Use
 **Open PDF** in the welcome page or the File menu to read local PDF files (loaded
 with PDFium). Documents open on a synthetic hardcover built from metadata
 (title, author, page count); all PDF pages, including the first and last, are
-inside the book.
+inside the book. The desktop shell also includes document-wide text search with
+highlighted matches and snippets (`Ctrl/Cmd+F`), a grouped dockable toolbar,
+an About/shortcuts dialog, and `↑`/`↓` zoom shortcuts.
 
 `libpdfium` is loaded dynamically at runtime. The app checks `PDFIUM_LIB_PATH`,
 then the executable directory, then the development `shared/vendor/pdfium/` folder.
@@ -84,4 +86,4 @@ See:
 
 ## License
 
-TBD (decide before first public release; proposed MIT OR Apache-2.0).
+Proposed `MIT OR Apache-2.0` (recorded in workspace Cargo metadata; final decision tracked in `docs/DECISIONS.md` D-005).

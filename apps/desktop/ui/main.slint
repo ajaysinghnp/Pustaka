@@ -8,6 +8,19 @@ export struct RecentDocument {
     badge: string,
 }
 
+export struct SearchResult {
+    page: string,
+    snippet: string,
+}
+
+export struct HighlightRect {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    active: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Reusable chrome
 // ---------------------------------------------------------------------------
@@ -21,20 +34,20 @@ component ToolButton inherits Rectangle {
 
     height: 30px;
     min-width: 30px;
-    border-radius: 6px;
+    border-radius: 7px;
     background: !root.enabled
-        ? #ffffff05
+        ? #ffffff04
         : (touch.pressed
-            ? #3a4352
+            ? #334052
             : (touch.has-hover
-                ? #2c3442
+                ? #283342
                 : (root.primary
-                    ? @linear-gradient(180deg, #3f6fa3 0%, #2f5a88 100%)
-                    : (root.active ? #2d3a4d : #232a34))));
+                    ? @linear-gradient(180deg, #4579b1 0%, #2f5c8c 100%)
+                    : (root.active ? #29486a : #1c2430))));
     border-width: 1px;
     border-color: !root.enabled
-        ? #2a3039
-        : (root.primary ? #5d8ec2 : (touch.has-hover ? #475364 : #303845));
+        ? #252c36
+        : (root.primary ? #6b9fd7 : (root.active ? #5f8fc4 : (touch.has-hover ? #47586c : #303b49)));
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
@@ -94,6 +107,257 @@ component PageInput inherits Rectangle {
             reject
         }
         accepted => { root.accepted(input.text); }
+    }
+}
+
+component ToolGroup inherits Rectangle {
+    in property <bool> vertical: false;
+
+    background: #10151cd9;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: #293340;
+    clip: false;
+
+    FlexboxLayout {
+        padding: 4px;
+        spacing: 4px;
+        flex-direction: root.vertical ? column : row;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        @children
+    }
+}
+
+component CheckPill inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> checked: false;
+    callback toggled();
+
+    height: 24px;
+    border-radius: 6px;
+    background: root.checked ? #263e5b : (touch.has-hover ? #202935 : #19202a);
+    border-width: 1px;
+    border-color: root.checked ? #5a8abf : (touch.has-hover ? #3a4759 : #2d3745);
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+    accessible-enabled: true;
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 8px;
+        spacing: 6px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 11px;
+            height: 11px;
+            border-radius: 3px;
+            background: root.checked ? #6fa4dc : transparent;
+            border-width: 1px;
+            border-color: root.checked ? #9dc5f0 : #4c5a6d;
+
+            if root.checked : Text {
+                text: "✓";
+                color: #0c131b;
+                font-size: 9px;
+                font-weight: 800;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.checked ? #e7f0fb : #9ba8ba;
+            font-size: 11px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+component SearchField inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder: "Search text in document…";
+    in property <int> focus-tick: 0;
+    callback edited(string);
+    callback accepted();
+    callback dismissed();
+    callback next-match();
+    callback previous-match();
+    callback zoom-in();
+    callback zoom-out();
+
+    height: 34px;
+    border-radius: 8px;
+    background: #0d1218;
+    border-width: 1px;
+    border-color: input.has-focus ? #6f9bd4 : #344150;
+    clip: true;
+
+    init => {
+        if (root.focus-tick > 0) {
+            input.focus();
+        }
+    }
+
+    changed focus-tick => {
+        if (root.focus-tick > 0) {
+            input.focus();
+        }
+    }
+
+    if root.text == "" && input.preedit-text == "" : Text {
+        x: 11px;
+        y: 0px;
+        width: parent.width - 22px;
+        height: parent.height;
+        text: root.placeholder;
+        color: #647184;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+
+    input := TextInput {
+        x: 10px;
+        y: 0px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text <=> root.text;
+        color: #eef2f8;
+        selection-background-color: #3e6091;
+        selection-foreground-color: #ffffff;
+        vertical-alignment: center;
+        font-size: 12px;
+        single-line: true;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismissed();
+                return accept;
+            }
+            if (event.text == Key.F3) {
+                if (event.modifiers.shift) {
+                    root.previous-match();
+                } else {
+                    root.next-match();
+                }
+                return accept;
+            }
+            if ((event.text == "g" || event.text == "G") && event.modifiers.control) {
+                if (event.modifiers.shift) {
+                    root.previous-match();
+                } else {
+                    root.next-match();
+                }
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.zoom-in();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.zoom-out();
+                return accept;
+            }
+            reject
+        }
+        edited => { root.edited(input.text); }
+        accepted => { root.accepted(); }
+    }
+}
+
+component SearchResultRow inherits Rectangle {
+    in property <string> page-label: "";
+    in property <string> snippet: "";
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 64px;
+    border-radius: 8px;
+    background: root.active ? #223b59 : (touch.has-hover ? #202a38 : #1a212c);
+    border-width: 1px;
+    border-color: root.active ? #6194cd : (touch.has-hover ? #3b495c : #2a3544);
+    clip: true;
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 3px;
+
+        Text {
+            text: root.page-label;
+            color: root.active ? #a6cdf8 : #d9b070;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+        }
+
+        Text {
+            text: root.snippet;
+            color: root.active ? #f1f6fc : #b8c3d2;
+            font-size: 11px;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ShortcutRow inherits Rectangle {
+    in property <string> keys: "";
+    in property <string> action: "";
+
+    height: 26px;
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 102px;
+            height: 22px;
+            border-radius: 5px;
+            background: #0e141b;
+            border-width: 1px;
+            border-color: #303b4a;
+
+            Text {
+                text: root.keys;
+                color: #cfe2fa;
+                font-size: 10px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.action;
+            color: #a9b5c5;
+            font-size: 11px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
     }
 }
 
@@ -864,6 +1128,26 @@ export component MainWindow inherits Window {
     in-out property <bool> welcome: true;
     in-out property <[RecentDocument]> recent-documents;
 
+    // Search drawer.
+    in-out property <bool> search-open: false;
+    in-out property <string> search-query: "";
+    in-out property <bool> search-match-case: false;
+    in-out property <bool> search-whole-word: false;
+    in-out property <string> search-summary: "Type to search this document.";
+    in-out property <int> search-active: -1;
+    in-out property <bool> search-can-prev: false;
+    in-out property <bool> search-can-next: false;
+    in-out property <[SearchResult]> search-results;
+    in-out property <[HighlightRect]> left-highlights;
+    in-out property <[HighlightRect]> right-highlights;
+    in-out property <int> search-focus-tick: 0;
+
+    // About dialog + app metadata.
+    in-out property <bool> show-about: false;
+    in-out property <string> app-version: "0.1.0";
+    in-out property <string> app-license: "MIT OR Apache-2.0";
+    in-out property <string> app-repository: "github.com/ajaysinghnp/Pustaka";
+
     // 0 = top, 1 = left, 2 = right, 3 = bottom, 4 = floating
     in-out property <int> toolbar-position: 0;
     in-out property <bool> show-dock-menu: false;
@@ -880,6 +1164,14 @@ export component MainWindow inherits Window {
     callback toggle-fullscreen();
     callback toggle-sound();
     callback escape-pressed();
+    callback search-open-requested();
+    callback search-close();
+    callback search-query-changed(string);
+    callback search-match-case-changed(bool);
+    callback search-whole-word-changed(bool);
+    callback search-next();
+    callback search-prev();
+    callback search-result-clicked(int);
     callback quit-app();
 
     MenuBar {
@@ -904,13 +1196,41 @@ export component MainWindow inherits Window {
         }
 
         Menu {
+            title: "Edit";
+            MenuItem {
+                title: "Find in Document…";
+                shortcut: @keys(Control + F);
+                enabled: !root.welcome;
+                activated => { root.search-open-requested(); }
+            }
+            MenuItem {
+                title: "Find Next";
+                shortcut: @keys(F3);
+                enabled: root.search-open && root.search-can-next;
+                activated => { root.search-next(); }
+            }
+            MenuItem {
+                title: "Find Previous";
+                shortcut: @keys(Shift + F3);
+                enabled: root.search-open && root.search-can-prev;
+                activated => { root.search-prev(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Close Search";
+                enabled: root.search-open;
+                activated => { root.search-close(); keys.focus(); }
+            }
+        }
+
+        Menu {
             title: "View";
             MenuItem {
-                title: "Zoom In";
+                title: "Zoom In (↑)";
                 activated => { root.zoom-in(); }
             }
             MenuItem {
-                title: "Zoom Out";
+                title: "Zoom Out (↓)";
                 activated => { root.zoom-out(); }
             }
             MenuItem {
@@ -925,6 +1245,13 @@ export component MainWindow inherits Window {
             MenuItem {
                 title: root.sound-enabled ? "Mute Page-Turn Sound" : "Enable Page-Turn Sound";
                 activated => { root.toggle-sound(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Search Document…";
+                shortcut: @keys(Control + F);
+                enabled: !root.welcome;
+                activated => { root.search-open-requested(); }
             }
         }
 
@@ -951,6 +1278,18 @@ export component MainWindow inherits Window {
                 activated => { root.goto-page("-1"); }
             }
         }
+
+        Menu {
+            title: "Help";
+            MenuItem {
+                title: "Keyboard Shortcuts";
+                activated => { root.show-about = true; }
+            }
+            MenuItem {
+                title: "About Pustaka";
+                activated => { root.show-about = true; }
+            }
+        }
     }
 
     forward-focus: keys;
@@ -960,11 +1299,43 @@ export component MainWindow inherits Window {
         height: 0px;
         key-pressed(event) => {
             if (event.text == Key.Escape) {
+                if (root.show-about) {
+                    root.show-about = false;
+                    return accept;
+                }
                 if (root.show-dock-menu) {
                     root.show-dock-menu = false;
                     return accept;
                 }
+                if (root.search-open) {
+                    root.search-close();
+                    return accept;
+                }
                 root.escape-pressed();
+                return accept;
+            }
+            if ((event.text == "f" || event.text == "F") && event.modifiers.control) {
+                root.search-open-requested();
+                return accept;
+            }
+            if ((event.text == "g" || event.text == "G") && event.modifiers.control) {
+                if (root.search-open) {
+                    if (event.modifiers.shift) {
+                        root.search-prev();
+                    } else {
+                        root.search-next();
+                    }
+                }
+                return accept;
+            }
+            if (event.text == Key.F3) {
+                if (root.search-open) {
+                    if (event.modifiers.shift) {
+                        root.search-prev();
+                    } else {
+                        root.search-next();
+                    }
+                }
                 return accept;
             }
             if (event.text == Key.RightArrow || event.text == Key.PageDown || event.text == Key.Space) {
@@ -973,6 +1344,14 @@ export component MainWindow inherits Window {
             }
             if (event.text == Key.LeftArrow || event.text == Key.PageUp) {
                 root.prev-clicked();
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.zoom-in();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.zoom-out();
                 return accept;
             }
             if (event.text == Key.Home) {
@@ -1852,6 +2231,42 @@ export component MainWindow inherits Window {
                                 }
                             }
 
+                            // Document search highlights. Coordinates are
+                            // normalized [0,1] rectangles in displayed page space.
+                            if root.search-open && !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: 100%;
+                                height: 100%;
+                                background: transparent;
+
+                                for h[i] in root.left-highlights : Rectangle {
+                                    x: page.unit-width * h.x;
+                                    y: page.height * h.y;
+                                    width: max(2px, page.unit-width * h.w);
+                                    height: max(2px, page.height * h.h);
+                                    border-radius: 2px;
+                                    background: h.active ? #ffd24f88 : #ffe07a42;
+                                    border-width: h.active ? 1.5px : 1px;
+                                    border-color: h.active ? #ffd24f : #ffe07ab8;
+                                }
+
+                                if root.open-spread : Rectangle {
+                                    background: transparent;
+
+                                    for h[i] in root.right-highlights : Rectangle {
+                                        x: page.spine-x + page.unit-width * h.x;
+                                        y: page.height * h.y;
+                                        width: max(2px, page.unit-width * h.w);
+                                        height: max(2px, page.height * h.h);
+                                        border-radius: 2px;
+                                        background: h.active ? #ffd24f88 : #ffe07a42;
+                                        border-width: h.active ? 1.5px : 1px;
+                                        border-color: h.active ? #ffd24f : #ffe07ab8;
+                                    }
+                                }
+                            }
+
                         }
 
                         // Closed hardcover presentation: separate rigid
@@ -1980,6 +2395,7 @@ export component MainWindow inherits Window {
                 visible: !root.welcome;
                 property <bool> vertical: root.toolbar-vertical;
                 property <bool> floating: root.toolbar-floating;
+                property <bool> compact: root.width < 1040px;
 
                 x: root.toolbar-position == 2
                     ? parent.width - self.width
@@ -1989,80 +2405,111 @@ export component MainWindow inherits Window {
                     : (self.floating ? parent.height - self.height - 18px : 0px);
                 width: self.vertical
                     ? 92px
-                    : (self.floating ? min(parent.width - 32px, 720px) : parent.width);
+                    : (self.floating
+                        ? min(parent.width - 32px, self.compact ? 760px : 904px)
+                        : parent.width);
                 height: self.vertical ? parent.height : (self.floating ? 50px : 54px);
-                border-radius: self.floating ? 11px : 0px;
+                border-radius: self.floating ? 12px : 0px;
                 background: self.floating
                     ? @linear-gradient(180deg, #1e242df2 0%, #161a21f2 100%)
-                    : @linear-gradient(180deg, #1c2028 0%, #161a21 100%);
+                    : @linear-gradient(180deg, #1b2029 0%, #141920 100%);
                 border-width: 1px;
-                border-color: self.floating ? #3a4350 : #2b323d;
+                border-color: self.floating ? #3a4350 : #29313c;
                 drop-shadow-color: self.floating ? #000000b0 : transparent;
                 drop-shadow-blur: self.floating ? 24px : 0px;
                 drop-shadow-offset-y: self.floating ? 8px : 0px;
 
                 FlexboxLayout {
-                    padding-left: toolbar.floating ? 8px : 10px;
-                    padding-right: toolbar.floating ? 8px : 10px;
-                    padding-top: 10px;
-                    padding-bottom: 10px;
-                    spacing: 6px;
+                    padding-left: toolbar.vertical ? 6px : (toolbar.floating ? 8px : 10px);
+                    padding-right: toolbar.vertical ? 6px : (toolbar.floating ? 8px : 10px);
+                    padding-top: toolbar.vertical ? 4px : 6px;
+                    padding-bottom: toolbar.vertical ? 4px : 6px;
+                    spacing: 5px;
                     flex-direction: toolbar.vertical ? column : row;
                     flex-wrap: no-wrap;
                     alignment: start;
                     cross-axis-alignment: center;
 
-                    ToolButton {
-                        text: toolbar.vertical ? "Open" : "Open PDF";
-                        primary: true;
-                        width: toolbar.vertical ? 70px : 84px;
-                        clicked => { root.open-clicked(); }
-                    }
+                    // Primary actions: open, home, search.
+                    ToolGroup {
+                        vertical: toolbar.vertical;
 
-                    Rectangle {
-                        width: toolbar.vertical ? 40px : 1px;
-                        height: toolbar.vertical ? 1px : 22px;
-                        background: #343b47;
-                    }
-
-                    ToolButton {
-                        text: "‹";
-                        width: toolbar.vertical ? 70px : 34px;
-                        enabled: root.can-prev && !root.flipping;
-                        clicked => { root.prev-clicked(); }
-                    }
-
-                    ToolButton {
-                        text: "›";
-                        width: toolbar.vertical ? 70px : 34px;
-                        enabled: root.can-next && !root.flipping;
-                        clicked => { root.next-clicked(); }
-                    }
-
-                    PageInput {
-                        width: toolbar.vertical ? 70px : 52px;
-                        text <=> root.page-input;
-                        accepted(text) => {
-                            root.goto-page(text);
-                            keys.focus();
+                        ToolButton {
+                            text: toolbar.vertical ? "Open" : (toolbar.compact ? "Open" : "Open PDF");
+                            primary: true;
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 52px : 84px);
+                            clicked => { root.open-clicked(); }
                         }
-                        escape => {
-                            if (root.show-dock-menu) {
-                                root.show-dock-menu = false;
-                            } else {
-                                root.escape-pressed();
+
+                        ToolButton {
+                            text: "Home";
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 54px : 54px);
+                            clicked => { root.home-clicked(); }
+                        }
+
+                        ToolButton {
+                            text: "Find";
+                            active: root.search-open;
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 48px : 56px);
+                            clicked => {
+                                if (root.search-open) {
+                                    root.search-close();
+                                    keys.focus();
+                                } else {
+                                    root.search-open-requested();
+                                }
                             }
-                            keys.focus();
                         }
                     }
 
-                    Text {
-                        text: root.page-label;
-                        width: 70px;
-                        color: #aab3c0;
-                        font-size: 12px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    // Page navigation.
+                    ToolGroup {
+                        vertical: toolbar.vertical;
+
+                        ToolButton {
+                            text: "‹";
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 28px : 32px);
+                            enabled: root.can-prev && !root.flipping;
+                            clicked => { root.prev-clicked(); }
+                        }
+
+                        ToolButton {
+                            text: "›";
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 28px : 32px);
+                            enabled: root.can-next && !root.flipping;
+                            clicked => { root.next-clicked(); }
+                        }
+
+                        PageInput {
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 42px : 52px);
+                            text <=> root.page-input;
+                            accepted(text) => {
+                                root.goto-page(text);
+                                keys.focus();
+                            }
+                            escape => {
+                                if (root.show-about) {
+                                    root.show-about = false;
+                                } else if (root.show-dock-menu) {
+                                    root.show-dock-menu = false;
+                                } else if (root.search-open) {
+                                    root.search-close();
+                                } else {
+                                    root.escape-pressed();
+                                }
+                                keys.focus();
+                            }
+                        }
+
+                        Text {
+                            text: root.page-label;
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 52px : 64px);
+                            color: #aab3c0;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
                     }
 
                     Rectangle {
@@ -2071,53 +2518,261 @@ export component MainWindow inherits Window {
                         background: transparent;
                     }
 
-                    ToolButton {
-                        text: "−";
-                        width: toolbar.vertical ? 70px : 34px;
-                        clicked => { root.zoom-out(); }
+                    // Zoom controls.
+                    ToolGroup {
+                        vertical: toolbar.vertical;
+
+                        ToolButton {
+                            text: "−";
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 28px : 32px);
+                            clicked => { root.zoom-out(); }
+                        }
+
+                        Text {
+                            text: "\{round(root.zoom * 100)}%";
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 36px : 44px);
+                            color: #aab3c0;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        ToolButton {
+                            text: "+";
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 28px : 32px);
+                            clicked => { root.zoom-in(); }
+                        }
+
+                        ToolButton {
+                            text: "Fit";
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 32px : 36px);
+                            clicked => { root.zoom-reset(); }
+                        }
                     }
 
-                    Text {
-                        text: "\{round(root.zoom * 100)}%";
-                        width: toolbar.vertical ? 70px : 48px;
-                        color: #aab3c0;
-                        font-size: 12px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    // View and window controls.
+                    ToolGroup {
+                        vertical: toolbar.vertical;
+
+                        ToolButton {
+                            text: root.is-fullscreen
+                                ? (toolbar.vertical || toolbar.compact ? "Exit" : "Exit Fullscreen")
+                                : (toolbar.vertical || toolbar.compact ? "Full" : "Fullscreen");
+                            active: root.is-fullscreen;
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 44px : 84px);
+                            clicked => { root.toggle-fullscreen(); }
+                        }
+
+                        ToolButton {
+                            text: root.sound-enabled
+                                ? "Sound"
+                                : (toolbar.vertical || toolbar.compact ? "Mute" : "Muted");
+                            active: root.sound-enabled;
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 54px : 56px);
+                            clicked => { root.toggle-sound(); }
+                        }
+
+                        ToolButton {
+                            text: "Dock";
+                            active: root.show-dock-menu;
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 50px : 52px);
+                            clicked => { root.show-dock-menu = !root.show-dock-menu; }
+                        }
+
+                        ToolButton {
+                            text: "About";
+                            active: root.show-about;
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 54px : 58px);
+                            clicked => { root.show-about = true; }
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // Document search drawer
+            // ---------------------------------------------------------------
+            if root.search-open && !root.welcome : Rectangle {
+                property <bool> on-right-toolbar: root.toolbar-position == 2;
+                property <bool> on-bottom-toolbar: root.toolbar-position == 3;
+                property <bool> floating-bar: root.toolbar-position == 4;
+                property <length> top-inset: root.toolbar-position == 0 ? 54px : 0px;
+                property <length> bottom-inset: self.on-bottom-toolbar ? 54px : (self.floating-bar ? 72px : 0px);
+
+                width: 326px;
+                x: parent.width - self.width - (self.on-right-toolbar ? 92px : 0px) - 12px;
+                y: self.top-inset + 10px;
+                height: parent.height - self.top-inset - self.bottom-inset - 20px;
+                border-radius: 12px;
+                background: #171d26f7;
+                border-width: 1px;
+                border-color: #3a4758;
+                drop-shadow-color: #000000b0;
+                drop-shadow-blur: 28px;
+                drop-shadow-offset-y: 10px;
+                clip: true;
+
+                // Absorb background clicks so they don't reach the book below.
+                TouchArea { }
+
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: "Search document";
+                            color: #eef2f8;
+                            font-size: 14px;
+                            font-weight: 700;
+                            horizontal-stretch: 1;
+                        }
+
+                        ToolButton {
+                            text: "×";
+                            width: 28px;
+                            height: 26px;
+                            clicked => {
+                                root.search-close();
+                                keys.focus();
+                            }
+                        }
                     }
 
-                    ToolButton {
-                        text: "+";
-                        width: toolbar.vertical ? 70px : 34px;
-                        clicked => { root.zoom-in(); }
+                    SearchField {
+                        height: 34px;
+                        text <=> root.search-query;
+                        focus-tick: root.search-focus-tick;
+                        edited(text) => { root.search-query-changed(text); }
+                        accepted => { root.search-next(); }
+                        dismissed => {
+                            if (root.show-about) {
+                                root.show-about = false;
+                            } else {
+                                root.search-close();
+                            }
+                            keys.focus();
+                        }
+                        next-match => { root.search-next(); }
+                        previous-match => { root.search-prev(); }
+                        zoom-in => { root.zoom-in(); }
+                        zoom-out => { root.zoom-out(); }
                     }
 
-                    ToolButton {
-                        text: "Fit";
-                        width: toolbar.vertical ? 70px : 40px;
-                        clicked => { root.zoom-reset(); }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        cross-axis-alignment: center;
+
+                        CheckPill {
+                            label: "Match case";
+                            checked: root.search-match-case;
+                            toggled => { root.search-match-case-changed(!root.search-match-case); }
+                        }
+
+                        CheckPill {
+                            label: "Whole word";
+                            checked: root.search-whole-word;
+                            toggled => { root.search-whole-word-changed(!root.search-whole-word); }
+                        }
                     }
 
-                    ToolButton {
-                        text: root.is-fullscreen
-                            ? (toolbar.vertical ? "Exit" : "Exit Fullscreen")
-                            : (toolbar.vertical ? "Full" : "Fullscreen");
-                        width: toolbar.vertical ? 70px : 82px;
-                        clicked => { root.toggle-fullscreen(); }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: root.search-summary;
+                            color: #9eabba;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        ToolButton {
+                            text: "Prev";
+                            width: 46px;
+                            height: 26px;
+                            enabled: root.search-can-prev;
+                            clicked => { root.search-prev(); }
+                        }
+
+                        ToolButton {
+                            text: "Next";
+                            width: 46px;
+                            height: 26px;
+                            enabled: root.search-can-next;
+                            clicked => { root.search-next(); }
+                        }
                     }
 
-                    ToolButton {
-                        text: root.sound-enabled ? "Sound" : "Muted";
-                        width: toolbar.vertical ? 70px : 58px;
-                        active: root.sound-enabled;
-                        clicked => { root.toggle-sound(); }
+                    Rectangle {
+                        height: 1px;
+                        background: #2a3442;
                     }
 
-                    ToolButton {
-                        text: "Dock";
-                        width: toolbar.vertical ? 70px : 58px;
-                        active: root.show-dock-menu;
-                        clicked => { root.show-dock-menu = !root.show-dock-menu; }
+                    if root.search-results.length > 0 : Rectangle {
+                        vertical-stretch: 1;
+                        background: transparent;
+                        clip: true;
+
+                        results := Flickable {
+                            width: 100%;
+                            height: 100%;
+                            content-width: self.width;
+                            content-height: root.search-results.length * 70px;
+                            interactive: root.search-results.length * 70px > self.height;
+
+                            for result[idx] in root.search-results : SearchResultRow {
+                                y: idx * 70px;
+                                width: results.width - 2px;
+                                page-label: result.page;
+                                snippet: result.snippet;
+                                active: idx == root.search-active;
+                                clicked => {
+                                    root.search-result-clicked(idx);
+                                    keys.focus();
+                                }
+                            }
+                        }
+                    }
+
+                    if root.search-results.length == 0 : Rectangle {
+                        vertical-stretch: 1;
+                        background: transparent;
+
+                        VerticalLayout {
+                            alignment: center;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+
+                            Text {
+                                text: root.search-query == ""
+                                    ? "Search across every page"
+                                    : "No matching text found";
+                                color: #8d99a9;
+                                font-size: 12px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                            }
+
+                            Text {
+                                text: root.search-query == ""
+                                    ? "Type a word or phrase above. Enter or F3 jumps through matches."
+                                    : "Try a shorter term, then toggle Match case or Whole word.";
+                                color: #657182;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                                horizontal-alignment: center;
+                            }
+                        }
                     }
                 }
             }
@@ -2279,6 +2934,13 @@ export component MainWindow inherits Window {
                         }
 
                         ToolButton {
+                            text: "About";
+                            width: 64px;
+                            height: 34px;
+                            clicked => { root.show-about = true; }
+                        }
+
+                        ToolButton {
                             text: "Open PDF…";
                             primary: true;
                             width: 116px;
@@ -2383,6 +3045,205 @@ export component MainWindow inherits Window {
                                     badge: doc.badge;
                                     clicked => { root.open-recent(idx); }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // About / shortcuts dialog
+            // ---------------------------------------------------------------
+            if root.show-about : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                background: #000000a8;
+
+                TouchArea {
+                    clicked => {
+                        root.show-about = false;
+                        keys.focus();
+                    }
+                }
+
+                Rectangle {
+                    width: min(600px, parent.width - 48px);
+                    height: min(458px, parent.height - 32px);
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 16px;
+                    background: @linear-gradient(155deg, #1c232f 0%, #12171e 100%);
+                    border-width: 1px;
+                    border-color: #3d4a5c;
+                    drop-shadow-color: #000000c0;
+                    drop-shadow-blur: 34px;
+                    drop-shadow-offset-y: 14px;
+                    clip: true;
+
+                    TouchArea { }
+
+                    VerticalLayout {
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        padding-top: 18px;
+                        padding-bottom: 16px;
+                        spacing: 9px;
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+
+                            Rectangle {
+                                width: 42px;
+                                height: 42px;
+                                border-radius: 11px;
+                                background: @linear-gradient(145deg, #4b2b22 0%, #24120f 100%);
+                                border-width: 1px;
+                                border-color: #c9a45c88;
+
+                                Text {
+                                    text: "P";
+                                    color: #e3c98c;
+                                    font-size: 21px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 0px;
+                                horizontal-stretch: 1;
+
+                                Text {
+                                    text: "Pustaka";
+                                    color: #f4ede1;
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                }
+
+                                Text {
+                                    text: "Native PDF flipbook reader";
+                                    color: #94a0b2;
+                                    font-size: 11px;
+                                }
+                            }
+
+                            ToolButton {
+                                text: "Close";
+                                width: 62px;
+                                height: 28px;
+                                clicked => {
+                                    root.show-about = false;
+                                    keys.focus();
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #2c3644;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 18px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+
+                                Text {
+                                    text: "About";
+                                    color: #d9e2ee;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+
+                                Text {
+                                    text: "A native-first PDF flipbook reader with a hardcover book feel, spread view, keyboard navigation, and full-document search.";
+                                    color: #9aa7b8;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: "Version \{root.app-version}  ·  License \{root.app-license}";
+                                    color: #8593a5;
+                                    font-size: 11px;
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+
+                                Text {
+                                    text: "Project & credits";
+                                    color: #d9e2ee;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+
+                                Text {
+                                    text: "Source: \{root.app-repository}";
+                                    color: #9aa7b8;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: "Rust core · Slint desktop shell · PDFium renderer";
+                                    color: #8593a5;
+                                    font-size: 11px;
+                                }
+
+                                Text {
+                                    text: "Page-turn foley sourced from Pixabay contributors.";
+                                    color: #8593a5;
+                                    font-size: 11px;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #2c3644;
+                        }
+
+                        Text {
+                            text: "Keyboard shortcuts";
+                            color: #d9e2ee;
+                            font-size: 12px;
+                            font-weight: 700;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 14px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+
+                                ShortcutRow { keys: "Ctrl/⌘ O"; action: "Open PDF"; }
+                                ShortcutRow { keys: "Ctrl/⌘ F"; action: "Find in document"; }
+                                ShortcutRow { keys: "F3 / Shift+F3"; action: "Next / previous match"; }
+                                ShortcutRow { keys: "← / PageUp"; action: "Previous page"; }
+                                ShortcutRow { keys: "→ / PageDown"; action: "Next page"; }
+                                ShortcutRow { keys: "↑ / ↓"; action: "Zoom in / out"; }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+
+                                ShortcutRow { keys: "+ / − / 0"; action: "Zoom in / out / fit"; }
+                                ShortcutRow { keys: "F11 / F"; action: "Toggle fullscreen"; }
+                                ShortcutRow { keys: "M"; action: "Mute page-turn sound"; }
+                                ShortcutRow { keys: "Home / End"; action: "First / last page"; }
+                                ShortcutRow { keys: "Esc"; action: "Close search or dialog"; }
+                                ShortcutRow { keys: "Ctrl/⌘ Q"; action: "Quit Pustaka"; }
                             }
                         }
                     }

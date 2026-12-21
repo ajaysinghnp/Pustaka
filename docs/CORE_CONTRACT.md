@@ -80,9 +80,20 @@ Actions (initial):
 - `rotation`
 - `can_next/can_prev`
 
-### 5. Search (Phase 1.x)
-- `search(session|handle, query, options) -> SearchResults`
-- `get_search_result_page(result)`
+### 5. Search (Phase 1.x — desktop implementation)
+- `search(handle, query, options: SearchOptions) -> SearchMatch[]`
+- `SearchOptions`: `match_case: bool`, `match_whole_word: bool`
+- `SearchMatch`:
+  - `page_index` (zero-based interior PDF page index)
+  - `snippet` (page text around the matched occurrence, ellipsized)
+  - `rects: NormalizedRect[]` (display highlight boxes for the match)
+- `NormalizedRect`: `x`, `y`, `width`, `height` in `[0, 1]` top-left
+  coordinates after applying the page's intrinsic rotation (same orientation as
+  the rendered display page), so shells can overlay highlights without knowing
+  PDF coordinate spaces.
+- Empty or whitespace-only queries return an empty list. Real engine failures
+  surface as `PustakaError::SearchFailed`. The in-memory demo backend validates
+  the document handle and returns no matches.
 
 ### 6. Events
 - `document_loaded`

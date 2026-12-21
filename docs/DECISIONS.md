@@ -185,3 +185,47 @@ Status values: `proposed`, `accepted`, `superseded`.
   - Closed-cover art is composed as one full-size board plane that rotates around the spine; new cover chrome must live in `ClosedHardcover`/`CoverPlate`.
   - Cover-open/close turn sheets remain rigid-plane transitions and must stay visually continuous with the closed shell footprint.
   - Cover artwork foreshortens with the turning plane (rather than being clipped at a fixed size), preserving the rigid-plane rotation illusion; the binding hinge stays anchored and the free edge carries visible board thickness.
+
+## D-011 — Document-wide text search and result highlights
+
+- **Status:** accepted
+- **Date:** 2026-12-21
+- **Context:** `docs/UX_REFERENCE.md` lists text search with result highlights/navigation as a Phase 1.x should-have, and the core contract had only a placeholder search signature. The shell needs page jumps, snippets/counts, and visible match highlighting without leaking PDF coordinate systems into UI code.
+- **Decision:** Extend the core contract with `SearchOptions { match_case, match_whole_word }`, `NormalizedRect { x, y, width, height }`, and `SearchMatch { page_index, snippet, rects }` plus `DocumentEngine::search(handle, query, &options)`.
+  - The PDFium backend searches page text via `PdfPage::text()` / `PdfPageText::search`, builds snippets from each match's character range, and converts text segment bounds (bottom-left PDF points) into display-normalized top-left rectangles, including 90/180/270 intrinsic rotation handling.
+  - Empty/whitespace queries return an empty list; demo backend returns no matches after validating the handle; engine failures map to `PustakaError::SearchFailed`.
+  - The desktop shell adds a right-side search drawer (`Ctrl/Cmd+F`, toolbar **Find**, **Edit** menu) with live query, match-case/whole-word toggles, match summary count, previous/next (`F3`, `Shift+F3`, `Ctrl/Cmd+G`), clickable snippet rows, and `Esc`/close handling. Navigating results jumps directly to the target page and cancels any active flip.
+  - Visible pages render normalized highlight overlays in the book stage (stronger active match, lighter other matches); overlays hide during flips and synthetic covers. Search state resets on opening, closing, or returning home.
+- **Why:**
+  - Keeps PDF text search and coordinate normalization in portable core where mobile/web can reuse it.
+  - Normalized rects let any shell draw highlights at its own page scale.
+  - Anchoring snippets to each match occurrence prevents every page result showing the first hit.
+- **Alternatives considered:**
+  - **Shell-side PDF text extraction** — rejected (duplicates PDF logic outside core).
+  - **Raw PDF point rects in the contract** — rejected (forces every shell to reimplement rotation and origin conversion).
+  - **Jump only on Next/Enter** — partially kept: typing selects/highlights the first match without turning the page; explicitly pressing Next/Enter or clicking a result jumps.
+- **Consequences:**
+  - Search runs synchronously per query edit against the engine; very large documents may later need debouncing/background indexing.
+  - Highlight geometry depends on PDFium segment bounds; complex multi-span matches emit multiple rectangles.
+
+## D-012 — Grouped toolbar, About/shortcuts dialog, and Up/Down zoom keys
+
+- **Status:** accepted
+- **Date:** 2026-12-21
+- **Context:** The desktop toolbar had grown into a flat row of individual controls, discoverability of version/license/shortcuts was limited, and vertical arrow keys were unused while Left/Right already navigated pages.
+- **Decision:** Modernize desktop chrome while preserving existing commands and dock positions.
+  - Group toolbar controls into compact `ToolGroup` pills (primary actions, page navigation, zoom, view/window) with an inline spacer and a compact-width mode; keep top/left/right/bottom/floating dock placements and all existing callbacks.
+  - Extend the native menu bar (D-008) with **Edit** (Find in Document, Find Next/Previous, Close Search) and **Help** (Keyboard Shortcuts, About Pustaka), plus search/zoom/shortcut entries in existing menus.
+  - Add an **About** dialog accessible from the toolbar, welcome page, and Help menu showing app name, version (`CARGO_PKG_VERSION`), license (`MIT OR Apache-2.0` workspace metadata), repository, credits, and a keyboard shortcut reference.
+  - Map `UpArrow` to zoom in and `DownArrow` to zoom out in the root key handler and while the search field is focused; preserve Left/Right/PageUp/PageDown/Space/Home/End navigation and existing zoom/fullscreen/sound shortcuts.
+- **Why:**
+  - Grouping makes the toolbar easier to scan on narrow and wide windows without changing the underlying reader actions.
+  - About/shortcuts in shell chrome surfaces product information and keyboard discoverability.
+  - Vertical arrows are intuitive zoom controls next to `+`/`-`, leaving horizontal arrows for page turning.
+- **Alternatives considered:**
+  - **Icon-only toolbar** — deferred until a cross-platform icon set/tooltip pass exists.
+  - **External About link only** — rejected; native Help/About is expected in desktop apps.
+  - **Up/Down page navigation** — rejected because Left/Right/PageUp/PageDown already cover page navigation.
+- **Consequences:**
+  - New commands must be added consistently to menus, toolbar, and shortcuts.
+  - Toolbar width scales with a compact breakpoint; further controls may need overflow/secondary menus.

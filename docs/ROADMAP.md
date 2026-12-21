@@ -8,7 +8,7 @@
 - [x] Confirm D-001 stack (Rust + Slint + PDFium) and licensing. (D-001/D-002 accepted; PDFium licensing/bundling review still pending in D-005.)
 - [x] Create desktop app scaffold (`apps/desktop`) and core crate (`core`).
 - [x] Define core contract types/API (`core/contracts`).
-- [x] Add sample PDF fixtures in `shared/fixtures/` (`demo.pdf`, `rotated.pdf`).
+- [x] Add sample PDF fixtures in `shared/fixtures/` (`demo.pdf`, `rotated.pdf`, `rotated_text.pdf`).
 - [x] Integrate PDFium backend (`PdfBackend` implementation) and verify macOS library loading. Cross-OS packaging/bundling still pending.
 
 ### Milestone 1 — Open and render
@@ -25,8 +25,8 @@
   resize/maximize; layout adapts to single/spread and toolbar position.)
 - [x] Fullscreen mode. (Toolbar label reflects state; `Esc` exits fullscreen.)
 - [x] Keyboard shortcuts.
-- [x] Native menu bar (File/View/Go for open/quit, zoom, fullscreen, sound, and
-  page navigation).
+- [x] Native menu bar (File/Edit/View/Go/Help for open/quit, search, zoom,
+  fullscreen, sound, page navigation, shortcuts, and About).
 
 ### Milestone 3 — Flipbook UX
 - [x] Hardcover book presentation (board, spine, page-stack edges, metadata cover plate).
@@ -42,7 +42,12 @@
 - [x] Corner/side page-turn interaction in two-page mode (open-spread corner
   dog-ears and outer side-edge peel previews + click; resting hardcovers swing
   the whole rigid board plane around the spine; drag pending).
-- [x] Dockable toolbar (top/left/right/bottom/floating picker).
+- [x] Dockable toolbar (top/left/right/bottom/floating picker) with grouped
+  modern controls and responsive compact mode.
+- [x] About/shortcuts dialog with version, license, repository, credits, and
+  keyboard reference.
+- [x] Up/Down arrow zoom shortcuts (Left/Right/PageUp/PageDown/Space keep page
+  navigation).
 - [x] Page cache for instant revisits (adjacent-page prefetch pending).
 - [x] Page-turn sound with toolbar/`M` toggle and persisted preference.
 - [x] Welcome/home page with tools launcher and recent documents (built-in
@@ -58,7 +63,7 @@
 - [ ] Smoke test checklist per OS.
 
 ## Phase 1.x — Desktop enhancements
-- [ ] Text search.
+- [x] Text search (document-wide search drawer, match case/whole word, counts, result snippets, page-jump navigation, and normalized highlight overlays).
 - [ ] Print.
 - [ ] Rotate view.
 - [ ] Dark/light theme.

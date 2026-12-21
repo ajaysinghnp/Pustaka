@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use pustaka_contract::{DocumentEngine, DocumentSource, PustakaError, RenderRequest};
+use pustaka_contract::{
+    DocumentEngine, DocumentSource, PustakaError, RenderRequest, SearchOptions,
+};
 use pustaka_engine::{PdfiumBackend, PustakaEngine};
 
 fn fixture_path() -> PathBuf {
@@ -177,4 +179,152 @@ fn rejects_invalid_bytes_and_out_of_range_pages() {
             page_count: 12
         }
     );
+}
+
+#[test]
+fn searches_fixture_text_and_returns_normalized_highlights() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let handle = engine
+        .open(&DocumentSource::Path(fixture_path()))
+        .expect("fixture opens");
+
+    let options = SearchOptions::default();
+    let matches = engine
+        .search(handle, "pustaka", &options)
+        .expect("search succeeds");
+    // Every one of the 12 demo pages contains the "Pustaka Demo" title.
+    assert_eq!(matches.len(), 12);
+    for (index, found) in matches.iter().enumerate() {
+        assert_eq!(found.page_index, index as u32);
+        assert!(
+            found.snippet.to_lowercase().contains("pustaka"),
+            "snippet should mention the match: {:?}",
+            found.snippet
+        );
+        assert!(
+            !found.rects.is_empty(),
+            "match should expose highlight rects"
+        );
+        for rect in &found.rects {
+            assert!((0.0..=1.0).contains(&rect.x));
+            assert!((0.0..=1.0).contains(&rect.y));
+            assert!(rect.width > 0.0 && rect.width <= 1.0);
+            assert!(rect.height > 0.0 && rect.height <= 1.0);
+            assert!(rect.x + rect.width <= 1.0001);
+            assert!(rect.y + rect.height <= 1.0001);
+        }
+    }
+
+    let case_sensitive = SearchOptions {
+        match_case: true,
+        ..SearchOptions::default()
+    };
+    assert!(engine
+        .search(handle, "pustaka", &case_sensitive)
+        .expect("search succeeds")
+        .is_empty());
+    assert_eq!(
+        engine
+            .search(handle, "Pustaka", &case_sensitive)
+            .expect("search succeeds")
+            .len(),
+        12
+    );
+}
+
+#[test]
+fn search_normalizes_highlights_for_rotated_pages() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let rotated =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shared/fixtures/rotated_text.pdf");
+    let handle = engine
+        .open(&DocumentSource::Path(rotated))
+        .expect("rotated text fixture opens");
+
+    let info = engine.page_info(handle, 0).expect("page info");
+    assert_eq!(info.rotation, 90);
+
+    let matches = engine
+        .search(handle, "Rotated Text", &SearchOptions::default())
+        .expect("rotated search succeeds");
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].page_index, 0);
+    assert!(matches[0].snippet.contains("Rotated Text"));
+    assert!(!matches[0].rects.is_empty());
+
+    // PDF text is drawn near the bottom-left of the unrotated portrait page.
+    // The intrinsic 90-degree clockwise rotation puts it near the top-left of
+    // the displayed landscape page.
+    let rect = matches[0].rects[0];
+    assert!(rect.x < 0.25, "expected left side, got {rect:?}");
+    assert!(rect.y < 0.30, "expected top side, got {rect:?}");
+    assert!(rect.width > 0.0 && rect.height > 0.0);
+    assert!(rect.x + rect.width <= 1.0);
+    assert!(rect.y + rect.height <= 1.0);
+    // Rotated horizontal text becomes a tall narrow highlight.
+    assert!(
+        rect.height > rect.width * 2.0,
+        "expected tall rotated highlight, got {rect:?}"
+    );
+}
+
+#[test]
+fn search_supports_multiple_matches_whole_words_and_snippets() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let handle = engine
+        .open(&DocumentSource::Path(fixture_path()))
+        .expect("fixture opens");
+
+    let matches = engine
+        .search(handle, "Page 1 of 12", &SearchOptions::default())
+        .expect("search succeeds");
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].page_index, 0);
+    assert!(
+        matches[0].snippet.contains("Page 1 of 12"),
+        "unexpected snippet: {:?}",
+        matches[0].snippet
+    );
+    assert!(!matches[0].rects.is_empty());
+
+    let matches = engine
+        .search(handle, "native-first", &SearchOptions::default())
+        .expect("search succeeds");
+    assert_eq!(matches.len(), 12);
+    assert!(
+        matches[0].snippet.contains("native-first"),
+        "unexpected snippet: {:?}",
+        matches[0].snippet
+    );
+
+    let whole = SearchOptions {
+        match_whole_word: true,
+        ..SearchOptions::default()
+    };
+    assert!(engine
+        .search(handle, "Pusta", &whole)
+        .expect("search succeeds")
+        .is_empty());
+    assert_eq!(
+        engine
+            .search(handle, "Pustaka", &whole)
+            .expect("search succeeds")
+            .len(),
+        12
+    );
+
+    assert!(engine
+        .search(handle, "", &SearchOptions::default())
+        .expect("empty query is a no-op")
+        .is_empty());
+    assert!(engine
+        .search(handle, "   ", &SearchOptions::default())
+        .expect("whitespace query is a no-op")
+        .is_empty());
 }

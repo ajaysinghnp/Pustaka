@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use pustaka_contract::{
     DocumentEngine, DocumentHandle, DocumentSource, PageIndex, PageInfo, PustakaError,
-    ReaderAction, ReaderState, RenderRequest, RenderedPage, Viewport,
+    ReaderAction, ReaderState, RenderRequest, RenderedPage, SearchMatch, SearchOptions, Viewport,
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{
@@ -16,7 +16,7 @@ use pustaka_platform_desktop::{
 };
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
-use crate::{MainWindow, RecentDocument};
+use crate::{HighlightRect, MainWindow, RecentDocument, SearchResult};
 
 /// Long edge (in pixels) used when rasterizing a page for the reader stage.
 const PAGE_RENDER_LONG_EDGE: f32 = 1400.0;
@@ -49,6 +49,21 @@ pub struct AppState {
     last_viewport: Viewport,
     last_fullscreen: bool,
     welcome_targets: Vec<WelcomeTarget>,
+    search: SearchState,
+}
+
+#[derive(Default)]
+struct SearchState {
+    open: bool,
+    query: String,
+    options: SearchOptions,
+    matches: Vec<SearchMatch>,
+    active: Option<usize>,
+    /// Whether the active match has been explicitly focused yet. After a
+    /// fresh query the first result is highlighted but the page is not turned
+    /// until the user presses Next/Enter or clicks a result.
+    active_visited: bool,
+    error: Option<String>,
 }
 
 #[derive(Clone)]
@@ -159,6 +174,7 @@ impl AppState {
             last_viewport: default_viewport(),
             last_fullscreen: false,
             welcome_targets: Vec::new(),
+            search: SearchState::default(),
         }
     }
 
@@ -240,6 +256,207 @@ impl AppState {
     }
 }
 
+fn search_summary(search: &SearchState) -> String {
+    if let Some(error) = &search.error {
+        return format!("Search failed: {error}");
+    }
+    let query = search.query.trim();
+    if query.is_empty() {
+        return "Type to search this document.".to_string();
+    }
+    if search.matches.is_empty() {
+        return "No matches".to_string();
+    }
+    match search.active {
+        Some(index) => format!("{} of {} matches", index + 1, search.matches.len()),
+        None => format!("{} matches", search.matches.len()),
+    }
+}
+
+fn run_search(ui: &MainWindow, state: &mut AppState) {
+    state.search.error = None;
+    let query = state.search.query.trim().to_string();
+    if query.is_empty() {
+        state.search.matches.clear();
+        state.search.active = None;
+        state.search.active_visited = false;
+        return;
+    }
+    let Some(handle) = state.handle else {
+        state.search.matches.clear();
+        state.search.active = None;
+        state.search.active_visited = false;
+        return;
+    };
+
+    let options = state.search.options;
+    match state.engine.search(handle, &query, &options) {
+        Ok(matches) => {
+            state.search.matches = matches;
+            state.search.active = if state.search.matches.is_empty() {
+                None
+            } else {
+                Some(0)
+            };
+            state.search.active_visited = false;
+        }
+        Err(error) => {
+            state.search.matches.clear();
+            state.search.active = None;
+            state.search.active_visited = false;
+            state.search.error = Some(error.to_string());
+            state.status = format!("Search failed: {error}");
+            ui.set_status_text(state.status.clone().into());
+        }
+    }
+}
+
+fn highlights_for_page(state: &AppState, page: Option<PageIndex>) -> Vec<HighlightRect> {
+    let Some(page) = page else {
+        return Vec::new();
+    };
+    if !state.search.open {
+        return Vec::new();
+    }
+    let mut highlights = Vec::new();
+    for (index, found) in state.search.matches.iter().enumerate() {
+        if found.page_index != page {
+            continue;
+        }
+        let active = state.search.active == Some(index);
+        for rect in &found.rects {
+            highlights.push(HighlightRect {
+                x: rect.x,
+                y: rect.y,
+                w: rect.width,
+                h: rect.height,
+                active,
+            });
+        }
+    }
+    highlights
+}
+
+fn push_highlights(ui: &MainWindow, state: &AppState) {
+    let visible = state
+        .session
+        .as_ref()
+        .map(|session| session.state().visible_pages)
+        .unwrap_or_default();
+    let left = highlights_for_page(state, visible.first().copied());
+    let right = highlights_for_page(state, visible.get(1).copied());
+    ui.set_left_highlights(ModelRc::new(VecModel::from(left)));
+    ui.set_right_highlights(ModelRc::new(VecModel::from(right)));
+}
+
+fn push_search_ui(ui: &MainWindow, state: &AppState) {
+    let results: Vec<SearchResult> = state
+        .search
+        .matches
+        .iter()
+        .map(|found| SearchResult {
+            page: format!("Page {}", found.page_index + 1).into(),
+            snippet: if found.snippet.trim().is_empty() {
+                "Match on this page".into()
+            } else {
+                found.snippet.clone().into()
+            },
+        })
+        .collect();
+    ui.set_search_open(state.search.open);
+    ui.set_search_match_case(state.search.options.match_case);
+    ui.set_search_whole_word(state.search.options.match_whole_word);
+    ui.set_search_summary(search_summary(&state.search).into());
+    ui.set_search_active(
+        state
+            .search
+            .active
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1),
+    );
+    let has_matches = !state.search.matches.is_empty();
+    ui.set_search_can_prev(has_matches);
+    ui.set_search_can_next(has_matches);
+    ui.set_search_results(ModelRc::new(VecModel::from(results)));
+    push_highlights(ui, state);
+}
+
+fn reset_search(ui: &MainWindow, state: &mut AppState) {
+    state.search = SearchState::default();
+    ui.set_search_query("".into());
+    ui.set_search_open(false);
+    ui.set_search_match_case(false);
+    ui.set_search_whole_word(false);
+    ui.set_search_summary("Type to search this document.".into());
+    ui.set_search_active(-1);
+    ui.set_search_can_prev(false);
+    ui.set_search_can_next(false);
+    ui.set_search_results(ModelRc::new(VecModel::from(Vec::<SearchResult>::new())));
+    ui.set_left_highlights(ModelRc::new(VecModel::from(Vec::<HighlightRect>::new())));
+    ui.set_right_highlights(ModelRc::new(VecModel::from(Vec::<HighlightRect>::new())));
+}
+
+fn open_search(ui: &MainWindow, state: &mut AppState) {
+    if state.session.is_none() {
+        return;
+    }
+    state.search.open = true;
+    ui.set_search_open(true);
+    ui.set_search_focus_tick(ui.get_search_focus_tick().saturating_add(1));
+    push_search_ui(ui, state);
+}
+
+fn close_search(ui: &MainWindow, state: &mut AppState) {
+    if !state.search.open {
+        return;
+    }
+    state.search.open = false;
+    push_search_ui(ui, state);
+}
+
+fn focus_search_match(ui: &MainWindow, state: &mut AppState, index: usize) {
+    if index >= state.search.matches.len() {
+        return;
+    }
+    state.search.active = Some(index);
+    state.search.active_visited = true;
+    let page_index = state.search.matches[index].page_index;
+
+    // Jumping directly avoids a page-turn animation while the user steps
+    // through hits; cancel any in-flight flip first.
+    state.flip = None;
+    if let Some(session) = state.session.as_mut() {
+        session.dispatch(ReaderAction::GoToPage(page_index));
+    }
+    push_search_ui(ui, state);
+    refresh(ui, state);
+}
+
+fn step_search(ui: &MainWindow, state: &mut AppState, forward: bool) {
+    let count = state.search.matches.len();
+    if count == 0 {
+        return;
+    }
+    let index = if !state.search.active_visited {
+        if forward {
+            0
+        } else {
+            count - 1
+        }
+    } else {
+        let current = state
+            .search
+            .active
+            .unwrap_or(if forward { 0 } else { count - 1 });
+        if forward {
+            (current + 1) % count
+        } else {
+            (current + count - 1) % count
+        }
+    };
+    focus_search_match(ui, state, index);
+}
+
 fn default_viewport() -> Viewport {
     Viewport {
         width_px: 1180.0,
@@ -310,6 +527,9 @@ fn refresh_welcome(ui: &MainWindow, state: &mut AppState) {
 
 /// Push session/engine state into the UI.
 pub fn refresh(ui: &MainWindow, state: &mut AppState) {
+    ui.set_app_version(format!("v{}", env!("CARGO_PKG_VERSION")).into());
+    ui.set_app_license(env!("CARGO_PKG_LICENSE").into());
+    ui.set_app_repository("github.com/ajaysinghnp/Pustaka".into());
     ui.set_sound_enabled(state.preferences.sound_enabled());
     let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
         ui.set_welcome(true);
@@ -332,6 +552,7 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
         ui.set_at_back_cover(false);
         ui.set_peek_next_cover(false);
         ui.set_peek_prev_cover(false);
+        push_highlights(ui, state);
         refresh_welcome(ui, state);
         return;
     };
@@ -442,6 +663,7 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     if let Some(flip) = &state.flip {
         ui.set_flip_forward(flip.forward);
     }
+    push_highlights(ui, state);
 }
 
 fn title_from_path(path: &std::path::Path) -> String {
@@ -471,6 +693,7 @@ fn open_source(
             state.handle = Some(handle);
             state.cache.clear();
             state.flip = None;
+            reset_search(ui, state);
 
             match state.engine.document_info(handle) {
                 Ok(info) => {
@@ -553,6 +776,7 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.title = "Pustaka".to_string();
     state.author = String::new();
     state.status = "Open a PDF or choose a recent document to start reading.".to_string();
+    reset_search(ui, state);
     refresh(ui, state);
 }
 
@@ -909,6 +1133,113 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
                 match target {
                     WelcomeTarget::Demo => open_demo(&ui, &mut state),
                     WelcomeTarget::Path(path) => open_path(&ui, &mut state, path),
+                }
+            }
+        }
+    });
+
+    ui.on_search_open_requested({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    open_search(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_search_close({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    close_search(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_search_query_changed({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |query| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    state.search.query = query.to_string();
+                    state.search.active_visited = false;
+                    run_search(&ui, &mut state);
+                    push_search_ui(&ui, &state);
+                }
+            }
+        }
+    });
+
+    ui.on_search_match_case_changed({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |enabled| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    state.search.options.match_case = enabled;
+                    state.search.active_visited = false;
+                    run_search(&ui, &mut state);
+                    push_search_ui(&ui, &state);
+                }
+            }
+        }
+    });
+
+    ui.on_search_whole_word_changed({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |enabled| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    state.search.options.match_whole_word = enabled;
+                    state.search.active_visited = false;
+                    run_search(&ui, &mut state);
+                    push_search_ui(&ui, &state);
+                }
+            }
+        }
+    });
+
+    ui.on_search_next({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    step_search(&ui, &mut state, true);
+                }
+            }
+        }
+    });
+
+    ui.on_search_prev({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    step_search(&ui, &mut state, false);
+                }
+            }
+        }
+    });
+
+    ui.on_search_result_clicked({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(index) = usize::try_from(index) {
+                        focus_search_match(&ui, &mut state, index);
+                    }
                 }
             }
         }

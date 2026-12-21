@@ -1,4 +1,6 @@
-use pustaka_contract::{DocumentEngine, DocumentSource, PustakaError, RenderRequest};
+use pustaka_contract::{
+    DocumentEngine, DocumentSource, PustakaError, RenderRequest, SearchOptions,
+};
 use pustaka_engine::{DemoBackend, PustakaEngine};
 
 fn demo_engine(pages: u32) -> PustakaEngine<DemoBackend> {
@@ -62,6 +64,22 @@ fn rejects_out_of_range_pages() {
             page_count: 3
         }
     );
+}
+
+#[test]
+fn search_on_demo_document_is_empty_but_validates_handle() {
+    let mut engine = demo_engine(4);
+    let handle = engine.open(&demo_source()).unwrap();
+    let matches = engine
+        .search(handle, "page", &SearchOptions::default())
+        .expect("demo search succeeds");
+    assert!(matches.is_empty());
+
+    engine.close(handle).expect("close succeeds");
+    let err = engine
+        .search(handle, "page", &SearchOptions::default())
+        .expect_err("closed handle rejected");
+    assert_eq!(err, PustakaError::DocumentNotFound(handle));
 }
 
 #[test]

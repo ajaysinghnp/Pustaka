@@ -18,11 +18,11 @@ use std::sync::OnceLock;
 
 use pdfium_render::prelude::{
     PdfBookmark, PdfDocument, PdfDocumentMetadataTagType, PdfPageRenderRotation, PdfRenderConfig,
-    Pdfium, PdfiumError, PdfiumInternalError,
+    PdfSearchDirection, PdfSearchOptions, Pdfium, PdfiumError, PdfiumInternalError,
 };
 use pustaka_contract::{
-    DocumentInfo, DocumentSource, OutlineItem, PageIndex, PageInfo, PustakaError, RenderRequest,
-    RenderedPage,
+    DocumentInfo, DocumentSource, NormalizedRect, OutlineItem, PageIndex, PageInfo, PustakaError,
+    RenderRequest, RenderedPage, SearchMatch, SearchOptions,
 };
 
 use crate::backend::{BackendDocumentId, PdfBackend};
@@ -206,6 +206,112 @@ impl PdfBackend for PdfiumBackend {
             .collect())
     }
 
+    fn search(
+        &self,
+        document: BackendDocumentId,
+        query: &str,
+        options: &SearchOptions,
+    ) -> Result<Vec<SearchMatch>, PustakaError> {
+        let open = self.document(document)?;
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let pdfium_options = PdfSearchOptions::new()
+            .match_case(options.match_case)
+            .match_whole_word(options.match_whole_word);
+        let mut matches = Vec::new();
+
+        for page_index in 0..open.page_count {
+            let page = open
+                .document
+                .pages()
+                .get(page_index as i32)
+                .map_err(map_render_error)?;
+            let text = page
+                .text()
+                .map_err(|error| PustakaError::SearchFailed(error.to_string()))?;
+            if text.is_empty() {
+                continue;
+            }
+
+            // PDFium exposes page width/height in display orientation; text
+            // bounds are in the unrotated page coordinate space, bottom-left
+            // origin. Convert them to display-normalized, top-left rectangles.
+            let display_width = page.width().value;
+            let display_height = page.height().value;
+            if display_width <= 0.0 || display_height <= 0.0 {
+                continue;
+            }
+            let rotation = page.rotation().map(rotation_to_degrees).unwrap_or(0);
+            let (unrotated_width, unrotated_height) = if rotation % 180 == 90 {
+                (display_height, display_width)
+            } else {
+                (display_width, display_height)
+            };
+
+            // Capture per-page characters once so each match gets a snippet
+            // anchored to its own character range instead of the first
+            // occurrence of the query on the page.
+            let page_chars: Vec<char> = text
+                .chars()
+                .iter()
+                .map(|ch| ch.unicode_char().unwrap_or('\u{FFFD}'))
+                .collect();
+            let search = text
+                .search(query, &pdfium_options)
+                .map_err(|error| PustakaError::SearchFailed(error.to_string()))?;
+
+            for segments in search.iter(PdfSearchDirection::SearchForward) {
+                let mut rects = Vec::new();
+                let mut matched = String::new();
+                let mut char_start = None;
+                let mut char_end = None;
+                for segment in segments.iter() {
+                    let bounds = segment.bounds();
+                    if let Some(rect) = normalized_text_rect(
+                        bounds.left().value,
+                        bounds.right().value,
+                        bounds.bottom().value,
+                        bounds.top().value,
+                        unrotated_width,
+                        unrotated_height,
+                        rotation,
+                    ) {
+                        rects.push(rect);
+                    }
+                    if let Ok(chars) = segment.chars() {
+                        if let Some(first) = chars.first_char_index() {
+                            char_start.get_or_insert(first);
+                        }
+                        if let Some(last) = chars.last_char_index() {
+                            char_end = Some(last);
+                        }
+                    }
+                    matched.push_str(&segment.text());
+                }
+
+                let snippet = match (char_start, char_end) {
+                    (Some(start), Some(end)) if start <= end && end < page_chars.len() => {
+                        build_snippet(&page_chars, start, end)
+                    }
+                    _ => collapse_whitespace(&matched),
+                };
+                if snippet.is_empty() && rects.is_empty() {
+                    continue;
+                }
+                matches.push(SearchMatch {
+                    page_index,
+                    snippet,
+                    rects,
+                });
+            }
+        }
+
+        Ok(matches)
+    }
+
     fn render_page(
         &mut self,
         document: BackendDocumentId,
@@ -256,6 +362,78 @@ impl PdfBackend for PdfiumBackend {
             pixels,
         })
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn normalized_text_rect(
+    left: f32,
+    right: f32,
+    bottom: f32,
+    top: f32,
+    page_width: f32,
+    page_height: f32,
+    rotation: u16,
+) -> Option<NormalizedRect> {
+    if page_width <= 0.0 || page_height <= 0.0 {
+        return None;
+    }
+
+    // Unrotated page coordinates use a bottom-left origin. Flip to a
+    // top-left normalized rectangle before applying the intrinsic rotation.
+    let ux0 = (left / page_width).clamp(0.0, 1.0);
+    let ux1 = (right / page_width).clamp(0.0, 1.0);
+    let uy0 = ((page_height - top) / page_height).clamp(0.0, 1.0);
+    let uy1 = ((page_height - bottom) / page_height).clamp(0.0, 1.0);
+    let x = ux0.min(ux1);
+    let y = uy0.min(uy1);
+    let width = (ux1 - ux0).abs();
+    let height = (uy1 - uy0).abs();
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+
+    let (x, y, width, height) = match rotation % 360 {
+        90 => (1.0 - (y + height), x, height, width),
+        180 => (1.0 - (x + width), 1.0 - (y + height), width, height),
+        270 => (y, 1.0 - (x + width), height, width),
+        _ => (x, y, width, height),
+    };
+
+    Some(NormalizedRect {
+        x: x.clamp(0.0, 1.0),
+        y: y.clamp(0.0, 1.0),
+        width: width.clamp(0.0, 1.0),
+        height: height.clamp(0.0, 1.0),
+    })
+}
+
+fn collapse_whitespace(input: &str) -> String {
+    input.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn build_snippet(page_chars: &[char], start: usize, end: usize) -> String {
+    let before_count = 36usize;
+    let after_count = 84usize;
+    let slice_start = start.saturating_sub(before_count);
+    let slice_end = end.saturating_add(after_count + 1).min(page_chars.len());
+    if slice_start >= slice_end || slice_start >= page_chars.len() {
+        return String::new();
+    }
+
+    let raw: String = page_chars[slice_start..slice_end].iter().collect();
+    let mut snippet = collapse_whitespace(&raw);
+    if slice_start > 0 {
+        snippet.insert(0, '…');
+    }
+    if slice_end < page_chars.len() {
+        snippet.push('…');
+    }
+    if snippet.chars().count() > 150 {
+        let mut shortened: String = snippet.chars().take(149).collect();
+        shortened.push('…');
+        snippet = shortened;
+    }
+    snippet
 }
 
 fn check_page_index(open: &OpenDocument, page_index: PageIndex) -> Result<(), PustakaError> {

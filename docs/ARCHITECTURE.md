@@ -82,6 +82,9 @@ Owns:
 - Input mapping (keyboard/mouse/touch) to core commands.
 - Page-flip presentation/animation using rendered page images from core.
 - Triggering UI cues (such as the page-turn sound) when an animation starts.
+- Document search presentation (search drawer, result list, page jumps, and
+  normalized highlight overlays) consumed from the core search contract.
+- About/shortcuts dialog and product metadata display.
 - Packaging/build config for target OS.
 
 ## 4. Core contract (initial)
@@ -108,8 +111,10 @@ Navigation/View state
 - set_view_mode(single|spread_auto|spread_double)
 - set_zoom(mode/value)
 
-Search (Phase 1.x if not MVP)
-- search_text(handle, query, options) -> SearchResult[]
+Search (Phase 1.x)
+- search(handle, query, options) -> SearchMatch[]
+  (page index, text snippet, normalized highlight rects; options include
+  match-case and whole-word)
 
 Events
 - on_document_loaded

@@ -29,7 +29,7 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
 - Page-turn sound (on/off, persisted).
 - Recent files.
 - Reopen last document/page.
-- Text search with result highlights/navigation.
+- Text search with result highlights/navigation (desktop implemented).
 - Print.
 - Rotate view.
 - Dark/light UI theme.
@@ -78,9 +78,23 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   **Sound**/**Muted** (and `M` toggles it); the preference persists across
   launches and the app stays quiet if no audio output is available.
 - Desktop provides a native menu bar with **File** (Open PDF, Home, Quit),
-  **View** (zoom, fullscreen, page-turn sound), and **Go**
-  (first/previous/next/last page), complementing toolbar, keyboard, and
-  page-area controls.
+  **Edit** (Find in Document, Find Next/Previous, Close Search), **View**
+  (zoom, fullscreen, page-turn sound), **Go** (first/previous/next/last page),
+  and **Help** (Keyboard Shortcuts, About Pustaka), complementing toolbar,
+  keyboard, and page-area controls.
+- The toolbar is organized into compact grouped pills (primary actions, page
+  navigation, zoom, and view/window controls) that adapt at narrower widths and
+  keep all top/left/right/bottom/floating dock positions.
+- Document search opens a right-side drawer (`Ctrl/Cmd+F`, toolbar **Find**, or
+  **Edit > Find in Document**) with a query field, match-case/whole-word
+  options, match count, previous/next navigation (`F3`/`Shift+F3`), and
+  clickable snippet results. Choosing a result jumps directly to that page.
+  Matches are highlighted on visible pages (active match stronger), hidden
+  during flips/covers, and navigation cancels an active flip.
+- An **About** dialog (toolbar, welcome page, or **Help > About Pustaka**) shows
+  app version, license, repository, credits, and keyboard shortcuts.
+- Keyboard zoom: `↑` zooms in, `↓` zooms out (alongside `+`/`-`/`0`), while
+  `←`/`→`, PageUp/PageDown, Space, and Home/End keep page navigation.
 - The initial screen is a welcome/home page with a tools list (Flipbook Reader
   ready now; future PDF tools load their own separate pages) and recent
   documents. The built-in sample PDF is always the first recent entry; clicking

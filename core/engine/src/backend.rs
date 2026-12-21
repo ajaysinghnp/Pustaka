@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use pustaka_contract::{
     DocumentInfo, DocumentSource, OutlineItem, PageIndex, PageInfo, PustakaError, RenderRequest,
-    RenderedPage,
+    RenderedPage, SearchMatch, SearchOptions,
 };
 
 /// Backend document identifier, scoped to one backend instance.
@@ -34,6 +34,13 @@ pub trait PdfBackend {
     ) -> Result<PageInfo, PustakaError>;
 
     fn outline(&self, document: BackendDocumentId) -> Result<Vec<OutlineItem>, PustakaError>;
+
+    fn search(
+        &self,
+        document: BackendDocumentId,
+        query: &str,
+        options: &SearchOptions,
+    ) -> Result<Vec<SearchMatch>, PustakaError>;
 
     fn render_page(
         &mut self,
@@ -133,6 +140,20 @@ impl PdfBackend for DemoBackend {
     }
 
     fn outline(&self, _document: BackendDocumentId) -> Result<Vec<OutlineItem>, PustakaError> {
+        Ok(Vec::new())
+    }
+
+    fn search(
+        &self,
+        document: BackendDocumentId,
+        query: &str,
+        _options: &SearchOptions,
+    ) -> Result<Vec<SearchMatch>, PustakaError> {
+        // Synthetic demo pages contain drawn glyphs but no extractable text.
+        let _ = self.pages(document)?;
+        if query.trim().is_empty() {
+            return Ok(Vec::new());
+        }
         Ok(Vec::new())
     }
 

@@ -91,6 +91,40 @@ pub struct OutlineItem {
     pub children: Vec<OutlineItem>,
 }
 
+/// Search behavior flags shared by every target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SearchOptions {
+    /// Match the exact letter case of the query.
+    pub match_case: bool,
+    /// Only match complete words (bounded by punctuation or whitespace).
+    pub match_whole_word: bool,
+}
+
+/// A rectangle normalized to a page's displayed area.
+///
+/// Coordinates are relative to the page's top-left display corner after the
+/// page's intrinsic rotation has been applied, with values in the `0.0..=1.0`
+/// range. This lets shells place highlights on top of a scaled page image
+/// without dealing with PDF points or rotation.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct NormalizedRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// One matching occurrence of a search query in a document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchMatch {
+    pub page_index: PageIndex,
+    /// Short readable excerpt around the match for result lists.
+    pub snippet: String,
+    /// Highlight rectangles in display-normalized page coordinates, ordered
+    /// from the first to the last line segment of the match.
+    pub rects: Vec<NormalizedRect>,
+}
+
 /// How pages are displayed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ViewMode {
@@ -223,6 +257,7 @@ pub enum PustakaError {
         page_count: u32,
     },
     RenderFailed(String),
+    SearchFailed(String),
     OutlineUnavailable,
     Unsupported(String),
     Io(String),
@@ -245,6 +280,7 @@ impl std::fmt::Display for PustakaError {
                 "page index {page_index} is out of range (page count {page_count})"
             ),
             Self::RenderFailed(msg) => write!(f, "render failed: {msg}"),
+            Self::SearchFailed(msg) => write!(f, "search failed: {msg}"),
             Self::OutlineUnavailable => write!(f, "document has no outline"),
             Self::Unsupported(msg) => write!(f, "unsupported: {msg}"),
             Self::Io(msg) => write!(f, "io error: {msg}"),
@@ -276,6 +312,12 @@ pub trait DocumentEngine {
         page_index: PageIndex,
     ) -> Result<PageInfo, PustakaError>;
     fn outline(&self, handle: DocumentHandle) -> Result<Vec<OutlineItem>, PustakaError>;
+    fn search(
+        &self,
+        handle: DocumentHandle,
+        query: &str,
+        options: &SearchOptions,
+    ) -> Result<Vec<SearchMatch>, PustakaError>;
     fn render_page(
         &mut self,
         handle: DocumentHandle,
