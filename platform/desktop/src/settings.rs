@@ -13,12 +13,18 @@ pub struct WindowGeometry {
     pub height: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preferences {
     sound_enabled: bool,
     /// Page-turn sound volume as a percentage (0-100). Defaults to 70 so
     /// flip sounds are softer than full volume out of the box.
     sound_volume: u8,
+    /// Welcome tools pane shown as a compact icon strip instead of tiles.
+    tools_pane_compact: bool,
+    /// Last folder chosen via File > Open Folder (workspace listing).
+    workspace_dir: Option<String>,
+    /// Faster (half-duration) page-flip animation.
+    flip_fast: bool,
     window_geometry: Option<WindowGeometry>,
 }
 
@@ -29,6 +35,9 @@ impl Default for Preferences {
         Self {
             sound_enabled: true,
             sound_volume: DEFAULT_SOUND_VOLUME,
+            tools_pane_compact: false,
+            workspace_dir: None,
+            flip_fast: false,
             window_geometry: None,
         }
     }
@@ -57,6 +66,22 @@ impl Preferences {
                             preferences.sound_volume = volume.min(100) as u8;
                         }
                     }
+                    "tools-pane-compact" | "tools_pane_compact" => match value.trim() {
+                        "false" | "0" | "off" => preferences.tools_pane_compact = false,
+                        "true" | "1" | "on" => preferences.tools_pane_compact = true,
+                        _ => {}
+                    },
+                    "workspace-dir" | "workspace_dir" => {
+                        let dir = value.trim();
+                        if !dir.is_empty() {
+                            preferences.workspace_dir = Some(dir.to_string());
+                        }
+                    }
+                    "flip-fast" | "flip_fast" => match value.trim() {
+                        "false" | "0" | "off" => preferences.flip_fast = false,
+                        "true" | "1" | "on" => preferences.flip_fast = true,
+                        _ => {}
+                    },
                     "window_x" => x = value.trim().parse::<i32>().ok(),
                     "window_y" => y = value.trim().parse::<i32>().ok(),
                     "window_width" => width = value.trim().parse::<u32>().ok(),
@@ -83,9 +108,12 @@ impl Preferences {
             fs::create_dir_all(parent)?;
         }
         let mut out = format!(
-            "sound_enabled={}\nsound-volume={}\n",
-            self.sound_enabled, self.sound_volume
+            "sound_enabled={}\nsound-volume={}\ntools-pane-compact={}\nflip-fast={}\n",
+            self.sound_enabled, self.sound_volume, self.tools_pane_compact, self.flip_fast
         );
+        if let Some(dir) = &self.workspace_dir {
+            out.push_str(&format!("workspace-dir={dir}\n"));
+        }
         if let Some(geometry) = self.window_geometry {
             out.push_str(&format!(
                 "window_x={}\nwindow_y={}\nwindow_width={}\nwindow_height={}\n",
@@ -109,6 +137,30 @@ impl Preferences {
 
     pub fn set_sound_volume(&mut self, volume: u8) {
         self.sound_volume = volume.min(100);
+    }
+
+    pub fn tools_pane_compact(&self) -> bool {
+        self.tools_pane_compact
+    }
+
+    pub fn set_tools_pane_compact(&mut self, compact: bool) {
+        self.tools_pane_compact = compact;
+    }
+
+    pub fn workspace_dir(&self) -> Option<&str> {
+        self.workspace_dir.as_deref()
+    }
+
+    pub fn set_workspace_dir(&mut self, dir: Option<String>) {
+        self.workspace_dir = dir.filter(|dir| !dir.trim().is_empty());
+    }
+
+    pub fn flip_fast(&self) -> bool {
+        self.flip_fast
+    }
+
+    pub fn set_flip_fast(&mut self, fast: bool) {
+        self.flip_fast = fast;
     }
 
     pub fn window_geometry(&self) -> Option<WindowGeometry> {
@@ -146,6 +198,9 @@ mod tests {
         let mut preferences = Preferences::default();
         preferences.set_sound_enabled(false);
         preferences.set_sound_volume(45);
+        preferences.set_tools_pane_compact(true);
+        preferences.set_flip_fast(true);
+        preferences.set_workspace_dir(Some("/books".to_string()));
         let geometry = WindowGeometry {
             x: -420,
             y: 180,
@@ -158,6 +213,9 @@ mod tests {
         let loaded = Preferences::load(&path);
         assert!(!loaded.sound_enabled());
         assert_eq!(loaded.sound_volume(), 45);
+        assert!(loaded.tools_pane_compact());
+        assert!(loaded.flip_fast());
+        assert_eq!(loaded.workspace_dir(), Some("/books"));
         assert_eq!(loaded.window_geometry(), Some(geometry));
         let _ = fs::remove_file(path);
     }
@@ -173,6 +231,9 @@ mod tests {
         let loaded = Preferences::load(&path);
         assert!(loaded.sound_enabled());
         assert_eq!(loaded.sound_volume(), DEFAULT_SOUND_VOLUME);
+        assert!(!loaded.tools_pane_compact());
+        assert!(!loaded.flip_fast());
+        assert_eq!(loaded.workspace_dir(), None);
         assert_eq!(loaded.window_geometry(), None);
         let _ = fs::remove_file(path);
     }

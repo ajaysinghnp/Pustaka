@@ -60,11 +60,20 @@ feature in `pdfium-render = "=0.9.7"`.
   and drag across page text for a blue selection; the floating selection bar
   offers **Copy**, **Highlight**, **Clear**, and yellow/green/pink swatches
   (`Ctrl/Cmd+C` copies too, `Esc` clears). Yellow/green/pink swatches also stay
-  visible in the toolbar so a highlight color can be picked before selecting;
-  right-clicking the Highlight toolbar icon (or its corner chevron) opens a
-  color picker anchored to the icon; right-clicking a highlight (or using the
-  Highlight tool) can recolor or remove it. Page-turn sound volume (default
-  70%) is adjustable in the About dialog and persisted in `preferences.txt`. The Highlight tool drags text into a color highlight directly;
+  picked from the Highlight toolbar button's dropdown (right-click the icon
+  or click its corner chevron; no always-visible toolbar swatches);
+  right-clicking a highlight (or using the Highlight tool) can recolor or
+  remove it. Page-turn sound volume (default 70%) is adjustable in Settings
+  (menu bar **Settings**, Ctrl/Cmd+,) and persisted in `preferences.txt`.
+  The toolbar also has a print button (Ctrl/Cmd+P, system spooler), a
+  bookmark button (Ctrl/Cmd+B) that places a physical ribbon bookmark on the
+  current page (persisted per document), and the Edit menu gains
+  Cut/Copy/Paste PDF Path/Copy Page Text. Rapid navigation queues page flips
+  so animations chain without gaps (optional fast flips in Settings).
+  **File > Open Folder** lists a folder's PDFs in a Workspace section on the
+  welcome page (between the drop box and recents; the folder is remembered),
+  and the welcome Tools pane toggles between full tiles and a compact
+  icon-only strip (pane header button, View menu, or Settings). The Highlight tool drags text into a color highlight directly;
   clicking an existing highlight removes it. Saved highlights persist per
   document, follow per-page rotation, and reuse PDFium character geometry
   extracted through the core contract.

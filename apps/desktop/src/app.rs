@@ -14,9 +14,9 @@ use pustaka_contract::{
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{
-    AppPaths, CommentStore, FileDialog, HighlightStore, PageTurnSound, Preferences,
-    ReadingPosition, ReadingPositions, RecentFiles, RfdFileDialog, SystemClipboard, TextClipboard,
-    WindowGeometry,
+    print_pdf_file, AppPaths, BookmarkStore, CommentStore, FileDialog, HighlightStore,
+    PageTurnSound, Preferences, ReadingPosition, ReadingPositions, RecentFiles, RfdFileDialog,
+    SystemClipboard, TextClipboard, WindowGeometry,
 };
 use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
@@ -32,6 +32,7 @@ const PAGE_RENDER_LONG_EDGE: f32 = 1400.0;
 const PAGE_CACHE_MAX_PAGES: usize = 24;
 const PAGE_CACHE_MAX_BYTES: usize = 160 * 1024 * 1024;
 const FLIP_DURATION: Duration = Duration::from_millis(420);
+const FLIP_FAST_DURATION: Duration = Duration::from_millis(210);
 const MIN_ZOOM: f32 = 0.5;
 const MAX_ZOOM: f32 = 3.0;
 
@@ -296,6 +297,7 @@ struct ContextMenuState {
     anchor_y: f32,
     highlight: Option<usize>,
     comment: Option<usize>,
+    bookmarked: bool,
     menu_x: f32,
     menu_y: f32,
 }
@@ -312,6 +314,15 @@ pub struct AppState {
     reading_positions: ReadingPositions,
     highlight_store: HighlightStore,
     comment_store: CommentStore,
+    bookmark_store: BookmarkStore,
+    bookmarks: Vec<PageIndex>,
+    workspace_dir: Option<PathBuf>,
+    workspace_files: Vec<PathBuf>,
+    /// Net queued page-flip steps requested while a flip animation runs.
+    /// Drained one step per completed flip so rapid navigation (held arrow
+    /// keys, repeated edge clicks) chains flips without dead time or lost
+    /// input. Clamped to a small range.
+    pending_flip_steps: i32,
     document_key: Option<PathBuf>,
     clipboard: SystemClipboard,
     sound: PageTurnSound,
@@ -447,6 +458,15 @@ impl AppState {
         let reading_positions = ReadingPositions::load(&paths.reading_positions_path());
         let highlight_store = HighlightStore::load(&paths.highlights_path());
         let comment_store = CommentStore::load(&paths.comments_path());
+        let bookmark_store = BookmarkStore::load(&paths.bookmarks_path());
+        let workspace_dir = preferences
+            .workspace_dir()
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_dir());
+        let workspace_files = workspace_dir
+            .as_deref()
+            .map(list_workspace_pdfs)
+            .unwrap_or_default();
         let sound = PageTurnSound::new();
         sound.set_volume(f32::from(preferences.sound_volume()) / 100.0);
 
@@ -462,6 +482,11 @@ impl AppState {
             reading_positions,
             highlight_store,
             comment_store,
+            bookmark_store,
+            bookmarks: Vec::new(),
+            workspace_dir,
+            workspace_files,
+            pending_flip_steps: 0,
             document_key: None,
             clipboard: SystemClipboard,
             sound,
@@ -909,6 +934,19 @@ fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
         None => (Vec::new(), Vec::new()),
     };
 
+    // Physical bookmark ribbons + toolbar bookmark state.
+    let bookmarked =
+        |page: Option<PageIndex>| page.is_some_and(|page| state.bookmarks.contains(&page));
+    ui.set_left_bookmarked(bookmarked(visible.first().copied()));
+    ui.set_right_bookmarked(bookmarked(visible.get(1).copied()));
+    let current_page = state
+        .session
+        .as_ref()
+        .map(|session| session.state())
+        .filter(|reader| !reader.at_front_cover && !reader.at_back_cover)
+        .map(|reader| reader.current_page);
+    ui.set_current_bookmarked(bookmarked(current_page));
+
     // A selection belongs to the visible page and to the Select/Highlight
     // tools; navigating away or switching tools clears it so the floating
     // action bar and Ctrl/Cmd+C never apply to hidden text.
@@ -1184,6 +1222,7 @@ fn push_context_menu(ui: &MainWindow, state: &AppState) {
     ui.set_context_can_rotate(true);
     ui.set_context_has_highlight(context.highlight.is_some());
     ui.set_context_highlight_color(highlight_color);
+    ui.set_context_bookmarked(context.bookmarked);
     ui.set_context_has_comment(has_comment);
     ui.set_context_comment_preview(comment_preview.into());
     ui.set_context_has_page_highlights(
@@ -1218,6 +1257,7 @@ fn open_context_menu(
     state.ensure_page_text(page_index);
     let highlight = find_highlight_at(state, page_index, rotation, px, py);
     let comment = find_comment_at(state, page_index, rotation, px, py);
+    let bookmarked = state.bookmarks.contains(&page_index);
     state.context_menu = Some(ContextMenuState {
         side,
         page_index,
@@ -1225,6 +1265,7 @@ fn open_context_menu(
         anchor_y,
         highlight,
         comment,
+        bookmarked,
         menu_x,
         menu_y,
     });
@@ -2026,6 +2067,7 @@ fn refresh_welcome(ui: &MainWindow, state: &mut AppState) {
 
     state.welcome_targets = targets;
     ui.set_recent_documents(ModelRc::new(VecModel::from(docs)));
+    push_workspace_ui(ui, state);
 }
 
 /// Push session/engine state into the UI.
@@ -2037,6 +2079,8 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     ui.set_app_repository("github.com/ajaysinghnp/Pustaka".into());
     ui.set_sound_enabled(state.preferences.sound_enabled());
     ui.set_sound_volume(i32::from(state.preferences.sound_volume()));
+    ui.set_tools_pane_compact(state.preferences.tools_pane_compact());
+    ui.set_flip_fast(state.preferences.flip_fast());
     let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
         state.comments_open = false;
         state.comment_editor = None;
@@ -2255,6 +2299,7 @@ fn open_source(
             state.handle = Some(handle);
             state.cache.clear();
             state.flip = None;
+            state.pending_flip_steps = 0;
             state.page_texts.clear();
             state.selection = None;
             state.selection_drag = None;
@@ -2278,6 +2323,11 @@ fn open_source(
                 .document_key
                 .as_ref()
                 .map(|key| state.comment_store.get(key))
+                .unwrap_or_default();
+            state.bookmarks = state
+                .document_key
+                .as_ref()
+                .map(|key| state.bookmark_store.pages_for(key))
                 .unwrap_or_default();
             state.next_comment_id = state
                 .comments
@@ -2398,10 +2448,12 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.session = None;
     state.cache.clear();
     state.flip = None;
+    state.pending_flip_steps = 0;
     state.document_key = None;
     state.page_texts.clear();
     state.highlights.clear();
     state.comments.clear();
+    state.bookmarks.clear();
     state.next_comment_id = 1;
     state.comment_editor = None;
     state.comments_open = false;
@@ -2472,6 +2524,7 @@ pub fn persist_state(state: &mut AppState) {
 }
 
 fn goto_page(ui: &MainWindow, state: &mut AppState, text: &str) {
+    state.pending_flip_steps = 0;
     close_context_menu(ui, state);
     let Some(session) = state.session.as_mut() else {
         return;
@@ -2524,6 +2577,11 @@ fn flip_target(state: &ReaderState) -> FlipTarget {
 fn start_flip(ui: &MainWindow, state: &mut AppState, forward: bool) {
     close_context_menu(ui, state);
     if state.flip.is_some() {
+        // Pipeline: queue the step instead of dropping the input. The
+        // tick drains one queued step per completed flip, so holding an
+        // arrow key or clicking edges repeatedly chains flips seamlessly.
+        let delta = if forward { 1 } else { -1 };
+        state.pending_flip_steps = (state.pending_flip_steps + delta).clamp(-8, 8);
         return;
     }
 
@@ -2592,6 +2650,269 @@ fn zoom_by(ui: &MainWindow, factor: f32) {
     ui.set_zoom(zoom);
 }
 
+/// List PDF files in a directory (name-sorted, capped) for the workspace.
+fn list_workspace_pdfs(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+        })
+        .collect();
+    files.sort_by_key(|path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
+    });
+    files.truncate(200);
+    files
+}
+
+fn push_workspace_ui(ui: &MainWindow, state: &AppState) {
+    let names: Vec<SharedString> = state
+        .workspace_files
+        .iter()
+        .map(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string())
+                .into()
+        })
+        .collect();
+    ui.set_workspace_files(ModelRc::new(VecModel::from(names)));
+    ui.set_workspace_folder(
+        state
+            .workspace_dir
+            .as_ref()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    ui.set_workspace_open(state.workspace_dir.is_some());
+}
+
+fn open_workspace_folder(ui: &MainWindow, state: &mut AppState) {
+    // The folder dialog runs a nested event loop; the animation timer
+    // skips ticks while state is borrowed (try_borrow_mut in tick).
+    let Some(dir) = state.dialog.pick_folder() else {
+        return;
+    };
+    state.workspace_files = list_workspace_pdfs(&dir);
+    state.workspace_dir = Some(dir.clone());
+    state
+        .preferences
+        .set_workspace_dir(Some(dir.display().to_string()));
+    let _ = state.paths.ensure();
+    if let Err(error) = state.preferences.save(&state.paths.preferences_path()) {
+        state.status = format!("Could not save workspace folder: {error}");
+    } else {
+        state.status = format!(
+            "Workspace: {} PDF file{} in {}.",
+            state.workspace_files.len(),
+            if state.workspace_files.len() == 1 {
+                ""
+            } else {
+                "s"
+            },
+            dir.display()
+        );
+    }
+    ui.set_status_text(state.status.clone().into());
+    push_workspace_ui(ui, state);
+}
+
+fn clear_workspace(ui: &MainWindow, state: &mut AppState) {
+    state.workspace_dir = None;
+    state.workspace_files.clear();
+    state.preferences.set_workspace_dir(None);
+    let _ = state.paths.ensure();
+    let _ = state.preferences.save(&state.paths.preferences_path());
+    push_workspace_ui(ui, state);
+}
+
+fn save_bookmarks(state: &mut AppState) {
+    let Some(key) = state.document_key.clone() else {
+        return;
+    };
+    state.bookmark_store.replace(&key, &state.bookmarks);
+    let _ = state.paths.ensure();
+    if let Err(error) = state.bookmark_store.save(&state.paths.bookmarks_path()) {
+        state.status = format!("Could not save bookmarks: {error}");
+    }
+}
+
+fn toggle_bookmark_page(ui: &MainWindow, state: &mut AppState, page: PageIndex) {
+    if let Some(position) = state.bookmarks.iter().position(|&p| p == page) {
+        state.bookmarks.remove(position);
+        state.status = format!("Bookmark removed from page {}.", page + 1);
+    } else {
+        state.bookmarks.push(page);
+        state.bookmarks.sort_unstable();
+        state.status = format!("Bookmarked page {}.", page + 1);
+    }
+    save_bookmarks(state);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn toggle_bookmark_current(ui: &MainWindow, state: &mut AppState) {
+    let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
+        state.status = "Open a PDF first, then bookmark a page.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    };
+    if reader.at_front_cover || reader.at_back_cover {
+        state.status = "Covers can't be bookmarked — turn to a page first.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    }
+    let page = reader.current_page;
+    toggle_bookmark_page(ui, state, page);
+}
+
+fn context_toggle_bookmark(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    toggle_bookmark_page(ui, state, context.page_index);
+}
+
+fn copy_page_text(ui: &MainWindow, state: &mut AppState) {
+    let Some((page, _)) = visible_page_for_side(state, 0) else {
+        state.status = "Open a PDF first, then copy page text.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    };
+    let Some(text) = state.ensure_page_text(page).cloned() else {
+        state.status = "This page has no extractable text.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    };
+    let full = text.selection_text(TextRange {
+        start: 0,
+        end: text.chars.len(),
+    });
+    if full.trim().is_empty() {
+        state.status = format!("Page {} has no extractable text.", page + 1);
+        ui.set_status_text(state.status.clone().into());
+        return;
+    }
+    match state.clipboard.set_text(&full) {
+        Ok(()) => {
+            state.status = format!(
+                "Copied all text from page {} ({} characters).",
+                page + 1,
+                full.chars().count()
+            );
+        }
+        Err(error) => state.status = format!("Could not copy page text: {error}"),
+    }
+    ui.set_status_text(state.status.clone().into());
+}
+
+fn cut_selection(ui: &MainWindow, state: &mut AppState) {
+    let Some(selection) = state
+        .selection
+        .filter(|selection| !selection.range.is_empty())
+    else {
+        state.status = "Select text first — PDF content itself is read-only, so Cut copies the selection and clears it.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    };
+    copy_selection(ui, state);
+    if state
+        .selection
+        .filter(|s| !s.range.is_empty())
+        .is_some_and(|s| s == selection)
+    {
+        state.selection = None;
+        state.selection_drag = None;
+        state.status = format!(
+            "Cut {} characters (copied; PDF content unchanged).",
+            selection.range.len()
+        );
+        ui.set_status_text(state.status.clone().into());
+        push_text_overlays(ui, state);
+    }
+}
+
+fn paste_pdf_path(ui: &MainWindow, state: &mut AppState) {
+    let text = match state.clipboard.get_text() {
+        Ok(text) => text.trim().to_string(),
+        Err(error) => {
+            state.status = format!("Could not read the clipboard: {error}");
+            ui.set_status_text(state.status.clone().into());
+            return;
+        }
+    };
+    let candidate = PathBuf::from(&text);
+    if text.to_lowercase().ends_with(".pdf") && candidate.is_file() {
+        open_path(ui, state, candidate);
+    } else {
+        state.status =
+            "Clipboard does not contain a path to a PDF file. Copy a PDF's file path first."
+                .to_string();
+        ui.set_status_text(state.status.clone().into());
+    }
+}
+
+fn print_current_document(ui: &MainWindow, state: &mut AppState) {
+    if state.session.is_none() {
+        state.status = "Open a PDF first, then print.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    }
+    let path = match state.document_key.clone() {
+        Some(key) if key.is_file() => key,
+        _ => {
+            // Built-in sample (or otherwise path-less): print the embedded
+            // demo bytes via a temp file.
+            let temp = std::env::temp_dir().join("pustaka-demo-print.pdf");
+            match fs::write(&temp, DEMO_PDF) {
+                Ok(()) => temp,
+                Err(error) => {
+                    state.status = format!("Could not prepare print file: {error}");
+                    ui.set_status_text(state.status.clone().into());
+                    return;
+                }
+            }
+        }
+    };
+    match print_pdf_file(&path) {
+        Ok(message) => state.status = message,
+        Err(error) => state.status = error,
+    }
+    ui.set_status_text(state.status.clone().into());
+}
+
+fn toggle_tools_pane(ui: &MainWindow, state: &mut AppState) {
+    let compact = !state.preferences.tools_pane_compact();
+    state.preferences.set_tools_pane_compact(compact);
+    ui.set_tools_pane_compact(compact);
+    let _ = state.paths.ensure();
+    if let Err(error) = state.preferences.save(&state.paths.preferences_path()) {
+        state.status = format!("Could not save settings: {error}");
+        ui.set_status_text(state.status.clone().into());
+    }
+}
+
+fn set_flip_fast_pref(ui: &MainWindow, state: &mut AppState, fast: bool) {
+    state.preferences.set_flip_fast(fast);
+    ui.set_flip_fast(fast);
+    let _ = state.paths.ensure();
+    if let Err(error) = state.preferences.save(&state.paths.preferences_path()) {
+        state.status = format!("Could not save settings: {error}");
+        ui.set_status_text(state.status.clone().into());
+    }
+}
+
 fn toggle_sound(ui: &MainWindow, state: &mut AppState) {
     let enabled = !state.preferences.sound_enabled();
     state.preferences.set_sound_enabled(enabled);
@@ -2646,7 +2967,12 @@ pub fn tick(ui: &MainWindow, state: &mut AppState) {
         return;
     };
 
-    let raw = (flip.started.elapsed().as_secs_f32() / FLIP_DURATION.as_secs_f32()).clamp(0.0, 1.0);
+    let flip_duration = if state.preferences.flip_fast() {
+        FLIP_FAST_DURATION
+    } else {
+        FLIP_DURATION
+    };
+    let raw = (flip.started.elapsed().as_secs_f32() / flip_duration.as_secs_f32()).clamp(0.0, 1.0);
     ui.set_flip_progress(ease_in_out(raw));
 
     if raw >= 1.0 {
@@ -2676,6 +3002,18 @@ pub fn tick(ui: &MainWindow, state: &mut AppState) {
             }
         }
         refresh(ui, state);
+
+        // Pipeline: immediately start the next queued flip (if any) so
+        // rapid navigation has no dead time between animations.
+        if state.pending_flip_steps != 0 {
+            let forward = state.pending_flip_steps > 0;
+            state.pending_flip_steps -= if forward { 1 } else { -1 };
+            start_flip(ui, state, forward);
+            if state.flip.is_none() {
+                // Boundary reached (e.g. queued past the last page).
+                state.pending_flip_steps = 0;
+            }
+        }
     }
 }
 
@@ -2849,6 +3187,142 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
                     toggle_sound(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_toggle_tools_pane({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    toggle_tools_pane(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_set_flip_fast({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |fast| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    set_flip_fast_pref(&ui, &mut state, fast);
+                }
+            }
+        }
+    });
+
+    ui.on_toggle_bookmark({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    toggle_bookmark_current(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_toggle_bookmark({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_toggle_bookmark(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_copy_page_text({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    copy_page_text(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_cut_selection({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    cut_selection(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_paste_pdf_path({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    paste_pdf_path(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_print_document({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    print_current_document(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_open_workspace_folder({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    open_workspace_folder(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_clear_workspace({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    clear_workspace(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_open_workspace_file({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(index) = usize::try_from(index) {
+                        if let Some(path) = state.workspace_files.get(index).cloned() {
+                            open_path(&ui, &mut state, path);
+                        }
+                    }
                 }
             }
         }

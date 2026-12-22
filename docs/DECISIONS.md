@@ -474,3 +474,28 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - `IconButton` gains an optional chevron affordance and a children slot (for the popup).
   - Dropping non-PDF files onto the box is rejected by `can-drop` (no highlight, no action).
+
+## D-026 — Settings page, workspace folder, print/edit actions, toolbar resequence, flip pipelining, and physical bookmarks
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** Settings were scattered (About-dialog volume slider only), the toolbar order grew organically with redundant always-visible highlight swatches beside the new dropdown, there was no folder workspace, no Edit-menu clipboard actions, no print entry point, rapid page navigation dropped input during flip animations, and bookmarks existed only as reading positions.
+- **Decision:**
+  - Add a tabbed **Settings** page (own menu-bar section, Ctrl/Cmd+,) grouping existing settings — toolbar position, compact tools pane, sound on/off + volume, fast flips — plus an Experimental tab holding a disabled MCP-bridge placeholder. New persisted preferences (`tools-pane-compact`, `flip-fast`, `workspace-dir`) live in `preferences.txt` alongside sound/window geometry. The About dialog keeps credits/shortcuts only.
+  - Welcome Tools pane toggles between the full tile grid and a compact icon-only strip (68px, single column) via the pane header button, View menu checkable item, or Settings; the choice persists.
+  - **File > Open Folder** (native folder picker) fills a Workspace section between the drop box and recents with the folder's PDFs (sorted, capped); the folder persists and is restored on launch; rows open the file, and the section can be cleared.
+  - Edit menu gains Cut (copy selection + clear it; PDF content stays read-only), Copy, Paste PDF Path (opens the clipboard path if it is an existing `.pdf`), and Copy Page Text, with Ctrl/Cmd+X/C/V/P/B/, shortcuts in the reader.
+  - Print (toolbar icon, File > Print, Ctrl/Cmd+P) sends the open document's file to the system spooler (`lp` on macOS/Linux, PowerShell print verb on Windows) and reports the result in the status bar; the built-in demo prints from a temp copy of its bytes.
+  - Toolbar is resequenced to: open, home, page nav, select, highlight, search, rotate, bookmark, zoom/fit (new fit icon), print, fullscreen, comment, sound, comments pane, dock, about. Always-visible highlight swatches are removed (dropdown + selection bar + context menu remain); the highlight chevron trigger is enlarged to a full-height strip on the button's right edge.
+  - Page flips pipeline: navigation during a flip queues clamped steps drained one per completed flip in `tick`, and prev/next hit zones stay enabled during animations. An optional fast-flip preference halves flip duration.
+  - Physical bookmarks: a toolbar button / Ctrl/Cmd+B / context-menu toggle marks the current or clicked page; a rotated notched ribbon is rendered on that page and bookmarks persist per document in `bookmarks.txt` (`BookmarkStore`, sorted page indices).
+  - Welcome tagline is shortened to "Native PDF flipbook reader".
+- **Why:**
+  - A dedicated settings page gives future settings (e.g. MCP) a stable home instead of scattering dialogs.
+  - Queued flips remove the dead time/lost input when holding arrow keys or clicking edges rapidly.
+- **Alternatives considered:**
+  - **In-app print dialog rendering pages** — deferred; platform spooler printing of the original file preserves quality/settings handled by the OS print system. (A native in-app print panel remains future work.)
+  - **Cut that edits PDF content** — rejected; the reader is read-only, so Cut copies + clears the selection only.
+- **Consequences:**
+  - Printing sends the whole document; page-range printing is future work.
+  - Queued flip steps clamp to ±8, so very long key holds still settle at boundaries.

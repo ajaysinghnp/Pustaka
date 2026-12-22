@@ -37,7 +37,8 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   markers, comment list, edit, delete, and jump-to-page (desktop implemented).
 - In-app page context menu for rotation, highlights, and comments (desktop
   implemented).
-- Print and common PDF tools (welcome template/placeholder pages present,
+- Print the open document (toolbar print icon, File > Print, Ctrl/Cmd+P) and
+  common PDF tools (welcome template/placeholder pages present,
   including split, merge, compress, export/convert, and import).
 - Rotate view (explicit individual per-page rotation picker implemented).
 - Dark/light UI theme.
@@ -109,8 +110,9 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
 - Text selection/copy and highlighting: the toolbar Select tool switches page
   drags to text selection (blue overlay) with a floating action bar for Copy,
   Highlight, Clear, and yellow/green/pink color swatches (`Ctrl/Cmd+C` copies,
-  `Esc` clears). The same color swatches stay visible in the toolbar before a
-  selection so the next highlight color can be chosen up front. The Highlight
+  `Esc` clears). Highlight color is chosen up front via the Highlight toolbar
+  button's dropdown (chevron / right-click; no always-visible toolbar
+  swatches). The Highlight
   tool drags text directly into a color highlight; clicking an existing
   highlight removes it, and right-clicking a highlight recolors or removes it.
   Right-clicking the Highlight toolbar icon (or its corner chevron) opens a
@@ -137,6 +139,21 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   the file selector. The native **Tools** menu lists every tool; choosing one
   leaves the reader for the welcome page and shows its placeholder (or opens
   the file dialog for Flipbook Reader).
+- Toolbar order: open, home, page navigation, select, highlight, search,
+  rotate, bookmark, zoom in/out + fit, print, fullscreen, comment tool,
+  sound, comments pane, dock position, about. Prev/Next stay enabled during
+  flip animations: rapid navigation queues flips that chain without gaps.
+- Physical bookmarks: the toolbar bookmark button (Ctrl/Cmd+B) or the page
+  context menu toggles a ribbon bookmark on the current/clicked page,
+  rendered as a notched ribbon hanging from the top edge and persisted per
+  document in `bookmarks.txt`.
+- Edit menu: Cut (copy selection + clear it; PDF content is read-only),
+  Copy, Paste PDF Path (opens the PDF whose path is on the clipboard), and
+  Copy Page Text mirror the Ctrl/Cmd+X/C/V shortcuts.
+- Settings page: the **Settings** menu (Ctrl/Cmd+,) opens a tabbed settings
+  page (General: toolbar position, compact tools pane; Sound: mute + volume;
+  Animation: fast flips; Experimental: future MCP toggle placeholder).
+  Settings persist in `preferences.txt`.
 - Page-turn sound volume: adjustable in the About dialog (slider, percent),
   persisted in `preferences.txt` (`sound-volume`, default 70%); the toolbar
   sound button still mutes/unmutes.

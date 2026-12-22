@@ -181,16 +181,16 @@ component IconButton inherits Rectangle {
     // advertise its color menu); clicking it fires chevron-clicked instead
     // of the button's main click.
     if root.show-chevron : Rectangle {
-        x: parent.width - 12px;
-        y: parent.height - 11px;
-        width: 10px;
-        height: 10px;
+        x: parent.width - (root.vertical ? 20px : 15px);
+        y: 0px;
+        width: root.vertical ? 20px : 15px;
+        height: 100%;
 
         Path {
-            width: 8px;
-            height: 8px;
-            x: 1px;
-            y: 1px;
+            width: 9px;
+            height: 9px;
+            x: (parent.width - 9px) / 2;
+            y: (parent.height - 9px) / 2;
             viewbox-width: 24;
             viewbox-height: 24;
             commands: "M5 8 L12 16 L19 8";
@@ -1173,6 +1173,37 @@ component ContextMenuRow inherits Rectangle {
     }
 }
 
+// Physical ribbon bookmark clipped onto a page edge: a notched strip
+// hanging from the top of the page, slightly rotated, with a soft shadow.
+component BookmarkRibbon inherits Rectangle {
+    width: 22px;
+    height: 118px;
+    transform-rotation: 2deg;
+    drop-shadow-color: #00000059;
+    drop-shadow-blur: 5px;
+    drop-shadow-offset-y: 2px;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 22;
+        viewbox-height: 118;
+        commands: "M1 1 L21 1 L21 117 L11 103 L1 117 Z";
+        fill: #b03a3a;
+        stroke: #7e2222;
+        stroke-width: 1px;
+        anti-alias: true;
+    }
+
+    Rectangle {
+        x: 10px;
+        y: 4px;
+        width: 2px;
+        height: 86px;
+        background: #ffffff2e;
+    }
+}
+
 component HighlightSwatch inherits Rectangle {
     in property <bool> selected: false;
     in property <color> swatch: #ffe052;
@@ -1443,10 +1474,11 @@ component ToolTile inherits Rectangle {
     in property <string> icon-path: "";
     in property <bool> ready: false;
     in property <bool> selected: false;
+    in property <bool> compact: false;
     callback clicked();
 
-    width: 82px;
-    height: 88px;
+    width: root.compact ? 40px : 82px;
+    height: root.compact ? 40px : 88px;
     border-radius: 10px;
     background: root.selected
         ? #263a52
@@ -1475,8 +1507,8 @@ component ToolTile inherits Rectangle {
             alignment: center;
 
             Path {
-                width: 26px;
-                height: 26px;
+                width: root.compact ? 20px : 26px;
+                height: root.compact ? 20px : 26px;
                 viewbox-width: 24;
                 viewbox-height: 24;
                 commands: root.icon-path;
@@ -1489,7 +1521,7 @@ component ToolTile inherits Rectangle {
             }
         }
 
-        Text {
+        if !root.compact : Text {
             text: root.title;
             color: root.ready ? #eef2f7 : #c3cdda;
             font-size: 11px;
@@ -1502,7 +1534,7 @@ component ToolTile inherits Rectangle {
     }
 
     // Ready/Soon status dot.
-    Rectangle {
+    if !root.compact : Rectangle {
         x: parent.width - 11px;
         y: 5px;
         width: 7px;
@@ -1650,6 +1682,17 @@ export component MainWindow inherits Window {
     in-out property <bool> sound-enabled: true;
     // Page-turn sound volume as a percentage (0-100), persisted in preferences.
     in-out property <int> sound-volume: 70;
+    in-out property <bool> tools-pane-compact: false;
+    in-out property <bool> flip-fast: false;
+    in-out property <bool> settings-open: false;
+    in-out property <int> settings-tab: 0;
+    in-out property <bool> workspace-open: false;
+    in-out property <string> workspace-folder: "";
+    in-out property <[string]> workspace-files;
+    in-out property <bool> left-bookmarked: false;
+    in-out property <bool> right-bookmarked: false;
+    in-out property <bool> current-bookmarked: false;
+    in-out property <bool> context-bookmarked: false;
     in-out property <bool> welcome: true;
     in-out property <[RecentDocument]> recent-documents;
 
@@ -1814,6 +1857,17 @@ export component MainWindow inherits Window {
     callback tool-menu-clicked(int);
     pure callback drop-can-accept(data-transfer) -> bool;
     callback drop-files(data-transfer);
+    callback toggle-tools-pane();
+    callback set-flip-fast(bool);
+    callback toggle-bookmark();
+    callback context-toggle-bookmark();
+    callback copy-page-text();
+    callback cut-selection();
+    callback paste-pdf-path();
+    callback print-document();
+    callback open-workspace-folder();
+    callback clear-workspace();
+    callback open-workspace-file(int);
     callback escape-pressed();
     callback search-open-requested();
     callback search-close();
@@ -1855,6 +1909,16 @@ export component MainWindow inherits Window {
                 activated => { root.open-clicked(); }
             }
             MenuItem {
+                title: "Open Folder…";
+                activated => { root.open-workspace-folder(); }
+            }
+            MenuItem {
+                title: "Print…";
+                shortcut: @keys(Control + P);
+                enabled: !root.welcome;
+                activated => { root.print-document(); }
+            }
+            MenuItem {
                 title: "Home";
                 enabled: !root.welcome;
                 activated => { root.home-clicked(); }
@@ -1886,6 +1950,29 @@ export component MainWindow inherits Window {
                 shortcut: @keys(Shift + F3);
                 enabled: root.search-open && root.search-can-prev;
                 activated => { root.search-prev(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Cut";
+                shortcut: @keys(Control + X);
+                enabled: !root.welcome && root.selection-active;
+                activated => { root.cut-selection(); keys.focus(); }
+            }
+            MenuItem {
+                title: "Copy";
+                shortcut: @keys(Control + C);
+                enabled: !root.welcome && root.selection-active;
+                activated => { root.copy-selection(); keys.focus(); }
+            }
+            MenuItem {
+                title: "Paste PDF Path";
+                shortcut: @keys(Control + V);
+                activated => { root.paste-pdf-path(); keys.focus(); }
+            }
+            MenuItem {
+                title: "Copy Page Text";
+                enabled: !root.welcome;
+                activated => { root.copy-page-text(); keys.focus(); }
             }
             MenuSeparator { }
             MenuItem {
@@ -1989,6 +2076,12 @@ export component MainWindow inherits Window {
                 title: "Actual Size";
                 activated => { root.zoom-reset(); }
             }
+            MenuItem {
+                title: "Compact Tools Pane";
+                checkable: true;
+                checked: root.tools-pane-compact;
+                activated => { root.toggle-tools-pane(); }
+            }
             MenuSeparator { }
             MenuItem {
                 title: root.spread ? "Rotate Left Page ↺" : "Rotate Page ↺";
@@ -2053,6 +2146,17 @@ export component MainWindow inherits Window {
         }
 
         Menu {
+            title: "Settings";
+            MenuItem {
+                title: "Settings…";
+                activated => {
+                    root.settings-tab = 0;
+                    root.settings-open = true;
+                }
+            }
+        }
+
+        Menu {
             title: "Help";
             MenuItem {
                 title: "Keyboard Shortcuts";
@@ -2082,6 +2186,10 @@ export component MainWindow inherits Window {
             if (event.text == Key.Escape) {
                 if (root.comment-editor-open) {
                     root.comment-editor-cancel();
+                    return accept;
+                }
+                if (root.settings-open) {
+                    root.settings-open = false;
                     return accept;
                 }
                 if (root.context-menu-open) {
@@ -2124,6 +2232,34 @@ export component MainWindow inherits Window {
                     root.copy-selection();
                     return accept;
                 }
+            }
+            if ((event.text == "x" || event.text == "X") && (event.modifiers.control || event.modifiers.meta)) {
+                if (root.selection-active && !root.welcome) {
+                    root.cut-selection();
+                    return accept;
+                }
+            }
+            if ((event.text == "v" || event.text == "V") && (event.modifiers.control || event.modifiers.meta)) {
+                if (!root.welcome) {
+                    root.paste-pdf-path();
+                    return accept;
+                }
+            }
+            if ((event.text == "p" || event.text == "P") && (event.modifiers.control || event.modifiers.meta)) {
+                if (!root.welcome) {
+                    root.print-document();
+                    return accept;
+                }
+            }
+            if ((event.text == "b" || event.text == "B") && (event.modifiers.control || event.modifiers.meta)) {
+                if (!root.welcome) {
+                    root.toggle-bookmark();
+                    return accept;
+                }
+            }
+            if (event.text == "," && (event.modifiers.control || event.modifiers.meta)) {
+                root.settings-open = true;
+                return accept;
             }
             if ((event.text == "f" || event.text == "F") && event.modifiers.control) {
                 root.search-open-requested();
@@ -3223,7 +3359,7 @@ export component MainWindow inherits Window {
                             y: page.corner-reach-height * 0.72;
                             width: page.edge-reach + 26px;
                             height: page.height - page.corner-reach-height * 1.44;
-                            enabled: root.can-next && !root.flipping && !root.pan-mode-active;
+                            enabled: root.can-next && !root.pan-mode-active;
                             mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
                             pointer-event(event) => {
@@ -3241,7 +3377,7 @@ export component MainWindow inherits Window {
                             y: page.corner-reach-height * 0.72;
                             width: page.edge-reach + 26px;
                             height: page.height - page.corner-reach-height * 1.44;
-                            enabled: root.can-prev && !root.flipping && !root.pan-mode-active;
+                            enabled: root.can-prev && !root.pan-mode-active;
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
                             pointer-event(event) => {
@@ -3259,7 +3395,7 @@ export component MainWindow inherits Window {
                             y: -18px;
                             width: page.corner-reach + 26px;
                             height: page.corner-reach-height + 18px;
-                            enabled: root.can-next && !root.flipping && !root.pan-mode-active;
+                            enabled: root.can-next && !root.pan-mode-active;
                             mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
                             pointer-event(event) => {
@@ -3277,7 +3413,7 @@ export component MainWindow inherits Window {
                             y: page.height - page.corner-reach-height;
                             width: page.corner-reach + 26px;
                             height: page.corner-reach-height + 18px;
-                            enabled: root.can-next && !root.flipping && !root.pan-mode-active;
+                            enabled: root.can-next && !root.pan-mode-active;
                             mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
                             pointer-event(event) => {
@@ -3295,7 +3431,7 @@ export component MainWindow inherits Window {
                             y: -18px;
                             width: page.corner-reach + 26px;
                             height: page.corner-reach-height + 18px;
-                            enabled: root.can-prev && !root.flipping && !root.pan-mode-active;
+                            enabled: root.can-prev && !root.pan-mode-active;
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
                             pointer-event(event) => {
@@ -3313,7 +3449,7 @@ export component MainWindow inherits Window {
                             y: page.height - page.corner-reach-height;
                             width: page.corner-reach + 26px;
                             height: page.corner-reach-height + 18px;
-                            enabled: root.can-prev && !root.flipping && !root.pan-mode-active;
+                            enabled: root.can-prev && !root.pan-mode-active;
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
                             pointer-event(event) => {
@@ -3467,6 +3603,16 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
+                    }
+
+                    // Physical bookmark ribbons on bookmarked pages.
+                    if root.left-bookmarked && !root.closed-single && !root.flipping && !root.single-transition : BookmarkRibbon {
+                        x: page.unit-width * 0.74 - 11px;
+                        y: -5px;
+                    }
+                    if root.right-bookmarked && root.open-spread && root.has-right-page && !root.closed-single && !root.flipping && !root.single-transition : BookmarkRibbon {
+                        x: page.spine-x + page.right-width * 0.74 - 11px;
+                        y: -5px;
                     }
 
                     if !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
@@ -3774,7 +3920,10 @@ export component MainWindow inherits Window {
                     alignment: start;
                     cross-axis-alignment: center;
 
-                    // Primary actions: open, home, search.
+                    // Toolbar order: open, home | page nav | select,
+                    // highlight (color dropdown), search | rotate,
+                    // bookmark | zoom, fit | print, fullscreen, comment,
+                    // sound, comments pane, dock, about.
                     ToolGroup {
                         vertical: toolbar.vertical;
 
@@ -3792,38 +3941,10 @@ export component MainWindow inherits Window {
                             tip: "Home";
                             clicked => { root.home-clicked(); }
                         }
-
-                        IconButton {
-                            vertical: toolbar.vertical;
-                            icon: "M10.5 4 A6.5 6.5 0 1 0 10.5 17 A6.5 6.5 0 1 0 10.5 4 M15.2 15.2 L21 21";
-                            tip: root.search-open ? "Close search (Esc)" : "Find in document (Ctrl/Cmd+F)";
-                            active: root.search-open;
-                            clicked => {
-                                if (root.search-open) {
-                                    root.search-close();
-                                    keys.focus();
-                                } else {
-                                    root.search-open-requested();
-                                }
-                            }
-                        }
-
-                        IconButton {
-                            vertical: toolbar.vertical;
-                            icon: "M4 5 H20 V16 H10.5 L6 20 V16 H4 Z M7.5 9.5 H16.5 M7.5 12.5 H13.5";
-                            tip: root.comments-open
-                                ? "Close comments panel (Esc)"
-                                : "Document comments (\{root.comment-items.length})";
-                            active: root.comments-open;
-                            enabled: !root.welcome;
-                            clicked => {
-                                root.comments-toggle();
-                                keys.focus();
-                            }
-                        }
                     }
 
-                    // Page navigation.
+                    // Page navigation. Prev/Next stay enabled while a flip
+                    // animation runs so rapid input queues the next flip.
                     ToolGroup {
                         vertical: toolbar.vertical;
 
@@ -3831,7 +3952,7 @@ export component MainWindow inherits Window {
                             vertical: toolbar.vertical;
                             icon: "M15 5 L8 12 L15 19";
                             tip: "Previous page (← / PageUp)";
-                            enabled: root.can-prev && !root.flipping;
+                            enabled: root.can-prev;
                             clicked => { root.prev-clicked(); }
                         }
 
@@ -3839,7 +3960,7 @@ export component MainWindow inherits Window {
                             vertical: toolbar.vertical;
                             icon: "M9 5 L16 12 L9 19";
                             tip: "Next page (→ / PageDown / Space)";
-                            enabled: root.can-next && !root.flipping;
+                            enabled: root.can-next;
                             clicked => { root.next-clicked(); }
                         }
 
@@ -3883,45 +4004,9 @@ export component MainWindow inherits Window {
                         background: transparent;
                     }
 
-                    // Zoom controls.
-                    ToolGroup {
-                        vertical: toolbar.vertical;
-
-                        IconButton {
-                            vertical: toolbar.vertical;
-                            icon: "M5 12 L19 12";
-                            tip: "Zoom out (↓ / -)";
-                            clicked => { root.zoom-out(); }
-                        }
-
-                        Text {
-                            text: "\{round(root.zoom * 100)}%";
-                            width: toolbar.vertical ? 70px : (toolbar.compact ? 38px : 44px);
-                            height: toolbar.vertical ? 16px : 20px;
-                            color: #aab3c0;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        IconButton {
-                            vertical: toolbar.vertical;
-                            icon: "M12 5 L12 19 M5 12 L19 12";
-                            tip: "Zoom in (↑ / +)";
-                            clicked => { root.zoom-in(); }
-                        }
-
-                        IconButton {
-                            vertical: toolbar.vertical;
-                            icon: "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15";
-                            tip: "Actual size / fit (0)";
-                            clicked => { root.zoom-reset(); }
-                        }
-                    }
-
-                    // Text tools: drag-select/copy, highlight, and comments.
-                    // Highlight color swatches stay visible before selecting
-                    // text so a color can be chosen up front.
+                    // Text tools + search. Highlight colors live in the
+                    // Highlight button's dropdown (chevron / right-click);
+                    // there are no always-visible swatches in the toolbar.
                     ToolGroup {
                         vertical: toolbar.vertical;
 
@@ -4037,70 +4122,22 @@ export component MainWindow inherits Window {
 
                         IconButton {
                             vertical: toolbar.vertical;
-                            icon: "M4 5 H20 V16 H10 L5 20 V16 H4 Z";
-                            tip: root.tool-mode == 3
-                                ? "Comment tool (on) · click a page to attach a comment"
-                                : "Comment tool (click a page to attach a comment)";
-                            active: root.tool-mode == 3;
-                            enabled: !root.welcome && !root.flipping;
+                            icon: "M10.5 4 A6.5 6.5 0 1 0 10.5 17 A6.5 6.5 0 1 0 10.5 4 M15.2 15.2 L21 21";
+                            tip: root.search-open ? "Close search (Esc)" : "Find in document (Ctrl/Cmd+F)";
+                            active: root.search-open;
+                            enabled: !root.welcome;
                             clicked => {
-                                root.set-tool(root.tool-mode == 3 ? 0 : 3);
-                                keys.focus();
+                                if (root.search-open) {
+                                    root.search-close();
+                                    keys.focus();
+                                } else {
+                                    root.search-open-requested();
+                                }
                             }
-                        }
-
-                        // In a vertical dock, stack the swatches side by
-                        // side so the text-tools group stays compact.
-                        if toolbar.vertical : HorizontalLayout {
-                            spacing: 3px;
-
-                            HighlightSwatch {
-                                selected: root.highlight-color == 0;
-                                swatch: #ffe052;
-                                outline: #f5c542;
-                                tip: "Yellow highlight";
-                                clicked => { root.highlight-color-changed(0); }
-                            }
-                            HighlightSwatch {
-                                selected: root.highlight-color == 1;
-                                swatch: #72df90;
-                                outline: #4fb96c;
-                                tip: "Green highlight";
-                                clicked => { root.highlight-color-changed(1); }
-                            }
-                            HighlightSwatch {
-                                selected: root.highlight-color == 2;
-                                swatch: #ff95c6;
-                                outline: #e979ac;
-                                tip: "Pink highlight";
-                                clicked => { root.highlight-color-changed(2); }
-                            }
-                        }
-
-                        if !toolbar.vertical : HighlightSwatch {
-                            selected: root.highlight-color == 0;
-                            swatch: #ffe052;
-                            outline: #f5c542;
-                            tip: "Yellow highlight";
-                            clicked => { root.highlight-color-changed(0); }
-                        }
-                        if !toolbar.vertical : HighlightSwatch {
-                            selected: root.highlight-color == 1;
-                            swatch: #72df90;
-                            outline: #4fb96c;
-                            tip: "Green highlight";
-                            clicked => { root.highlight-color-changed(1); }
-                        }
-                        if !toolbar.vertical : HighlightSwatch {
-                            selected: root.highlight-color == 2;
-                            swatch: #ff95c6;
-                            outline: #e979ac;
-                            tip: "Pink highlight";
-                            clicked => { root.highlight-color-changed(2); }
                         }
                     }
 
-                    // View and window controls.
+                    // Rotation picker + physical page bookmark.
                     ToolGroup {
                         vertical: toolbar.vertical;
 
@@ -4118,6 +4155,70 @@ export component MainWindow inherits Window {
 
                         IconButton {
                             vertical: toolbar.vertical;
+                            icon: "M7 3 L17 3 L17 21 L12 16.5 L7 21 Z";
+                            tip: root.current-bookmarked
+                                ? "Remove bookmark from this page (Ctrl/Cmd+B)"
+                                : "Bookmark this page (Ctrl/Cmd+B)";
+                            active: root.current-bookmarked;
+                            enabled: !root.welcome && !root.flipping;
+                            clicked => {
+                                root.toggle-bookmark();
+                                keys.focus();
+                            }
+                        }
+                    }
+
+                    // Zoom controls + fit.
+                    ToolGroup {
+                        vertical: toolbar.vertical;
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M5 12 L19 12";
+                            tip: "Zoom out (↓ / -)";
+                            clicked => { root.zoom-out(); }
+                        }
+
+                        Text {
+                            text: "\{round(root.zoom * 100)}%";
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 38px : 44px);
+                            height: toolbar.vertical ? 16px : 20px;
+                            color: #aab3c0;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M12 5 L12 19 M5 12 L19 12";
+                            tip: "Zoom in (↑ / +)";
+                            clicked => { root.zoom-in(); }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M3 5 L3 19 L21 19 L21 5 Z M9 12 L15 12 M12 9 L12 15";
+                            tip: "Actual size / fit (0)";
+                            clicked => { root.zoom-reset(); }
+                        }
+                    }
+
+                    // Print, fullscreen, comment, sound, comments pane,
+                    // dock position, about.
+                    ToolGroup {
+                        vertical: toolbar.vertical;
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M7 8 L7 4 L17 4 L17 8 M5 8 L19 8 L19 16 L17 16 L17 20 L7 20 L7 16 L5 16 Z";
+                            tip: "Print document (Ctrl/Cmd+P)";
+                            enabled: !root.welcome;
+                            clicked => { root.print-document(); }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
                             icon: root.is-fullscreen
                                 ? "M9 4 L9 9 L4 9 M15 4 L15 9 L20 9 M20 15 L15 15 L15 20 M4 15 L9 15 L9 20"
                                 : "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15";
@@ -4128,12 +4229,40 @@ export component MainWindow inherits Window {
 
                         IconButton {
                             vertical: toolbar.vertical;
+                            icon: "M4 5 H20 V16 H10 L5 20 V16 H4 Z";
+                            tip: root.tool-mode == 3
+                                ? "Comment tool (on) · click a page to attach a comment"
+                                : "Comment tool (click a page to attach a comment)";
+                            active: root.tool-mode == 3;
+                            enabled: !root.welcome && !root.flipping;
+                            clicked => {
+                                root.set-tool(root.tool-mode == 3 ? 0 : 3);
+                                keys.focus();
+                            }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
                             icon: root.sound-enabled
                                 ? "M4 9 L8 9 L13 5 L13 19 L8 15 L4 15 Z M16 9 Q18 12 16 15 M18.5 6.5 Q22 12 18.5 17.5"
                                 : "M4 9 L8 9 L13 5 L13 19 L8 15 L4 15 Z M16.5 9.5 L21 14.5 M21 9.5 L16.5 14.5";
                             tip: root.sound-enabled ? "Mute page-turn sound (M)" : "Enable page-turn sound (M)";
                             active: root.sound-enabled;
                             clicked => { root.toggle-sound(); }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M4 5 H20 V16 H10.5 L6 20 V16 H4 Z M7.5 9.5 H16.5 M7.5 12.5 H13.5";
+                            tip: root.comments-open
+                                ? "Close comments panel (Esc)"
+                                : "Document comments (\{root.comment-items.length})";
+                            active: root.comments-open;
+                            enabled: !root.welcome;
+                            clicked => {
+                                root.comments-toggle();
+                                keys.focus();
+                            }
                         }
 
                         IconButton {
@@ -4760,7 +4889,7 @@ export component MainWindow inherits Window {
                                 font-weight: 700;
                             }
                             Text {
-                                text: "From Sanskrit for 'book' · Native PDF flipbook reader";
+                                text: "Native PDF flipbook reader";
                                 color: #9aa3b2;
                                 font-size: 12px;
                             }
@@ -4787,7 +4916,7 @@ export component MainWindow inherits Window {
                         // Tools launcher: ready reader plus placeholder
                         // template pages for the broader PDF tool catalog.
                         Rectangle {
-                            width: 290px;
+                            width: root.tools-pane-compact ? 68px : 290px;
                             vertical-stretch: 1;
                             border-radius: 14px;
                             background: #151a22ee;
@@ -4803,7 +4932,7 @@ export component MainWindow inherits Window {
                                     spacing: 8px;
                                     cross-axis-alignment: center;
 
-                                    Text {
+                                    if !root.tools-pane-compact : Text {
                                         text: "Tools · \{root.tools.length}";
                                         color: #c7d1df;
                                         font-size: 12px;
@@ -4813,10 +4942,49 @@ export component MainWindow inherits Window {
                                         horizontal-stretch: 1;
                                         background: transparent;
                                     }
-                                    Text {
+                                    if !root.tools-pane-compact : Text {
                                         text: "Click a tool";
                                         color: #6e7888;
                                         font-size: 10px;
+                                    }
+
+                                    // Toggle between the full tile grid and
+                                    // the compact icon-only strip (also in
+                                    // View menu and Settings).
+                                    Rectangle {
+                                        width: 28px;
+                                        height: 24px;
+                                        border-radius: 6px;
+                                        background: pane-toggle.has-hover ? #2a3545 : #202732;
+                                        border-width: 1px;
+                                        border-color: #313a47;
+
+                                        Tooltip {
+                                            text: @markdown("Toggle tools pane (full / icons only)");
+                                        }
+
+                                        Path {
+                                            width: 16px;
+                                            height: 16px;
+                                            x: (parent.width - 16px) / 2;
+                                            y: (parent.height - 16px) / 2;
+                                            viewbox-width: 24;
+                                            viewbox-height: 24;
+                                            commands: root.tools-pane-compact
+                                                ? "M4 5 L10 5 L10 19 L4 19 Z M14 5 L20 5 L20 19 L14 19 Z M15.5 9 L18.5 12 L15.5 15"
+                                                : "M4 5 L10 5 L10 19 L4 19 Z M14 5 L20 5 L20 19 L14 19 Z M8.5 9 L5.5 12 L8.5 15";
+                                            fill: transparent;
+                                            stroke: #a9b6c8;
+                                            stroke-width: 1.8px;
+                                            stroke-line-cap: round;
+                                            stroke-line-join: round;
+                                            anti-alias: true;
+                                        }
+
+                                        pane-toggle := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.toggle-tools-pane(); }
+                                        }
                                     }
                                 }
 
@@ -4834,14 +5002,17 @@ export component MainWindow inherits Window {
                                         width: 100%;
                                         height: 100%;
                                         content-width: self.width;
-                                        content-height: ((root.tools.length + 2) / 3) * 96px;
+                                        content-height: root.tools-pane-compact
+                                            ? root.tools.length * 48px
+                                            : ((root.tools.length + 2) / 3) * 96px;
                                         interactive: self.content-height > self.height;
 
                                         // Auto-flowing grid of square tool
                                         // tiles (3 across, 82px + 8px gap).
                                         for tool[idx] in root.tools : ToolTile {
-                                            x: Math.mod(idx, 3) * 90px;
-                                            y: Math.floor(idx / 3) * 96px;
+                                            x: root.tools-pane-compact ? 0px : Math.mod(idx, 3) * 90px;
+                                            y: root.tools-pane-compact ? idx * 48px : Math.floor(idx / 3) * 96px;
+                                            compact: root.tools-pane-compact;
                                             title: tool.title;
                                             description: tool.description;
                                             icon-path: tool.icon;
@@ -4945,6 +5116,72 @@ export component MainWindow inherits Window {
                                     TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.open-clicked(); }
+                                    }
+                                }
+
+                                // Workspace: PDFs from the folder chosen
+                                // via File > Open Folder.
+                                if root.workspace-open : VerticalLayout {
+                                    spacing: 6px;
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+
+                                        Text {
+                                            text: "Workspace";
+                                            color: #c7d1df;
+                                            font-size: 12px;
+                                            font-weight: 700;
+                                        }
+                                        Text {
+                                            text: root.workspace-folder;
+                                            color: #6e7888;
+                                            font-size: 11px;
+                                            horizontal-stretch: 1;
+                                            overflow: elide;
+                                        }
+                                        ToolButton {
+                                            text: "✕";
+                                            width: 28px;
+                                            height: 22px;
+                                            clicked => { root.clear-workspace(); }
+                                        }
+                                    }
+
+                                    if root.workspace-files.length == 0 : Text {
+                                        text: "No PDF files in this folder.";
+                                        color: #6e7888;
+                                        font-size: 11px;
+                                    }
+
+                                    if root.workspace-files.length > 0 : Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: min(152px, root.workspace-files.length * 48px);
+                                        background: transparent;
+                                        clip: true;
+
+                                        ws-scroll := Flickable {
+                                            width: 100%;
+                                            height: 100%;
+                                            content-width: self.width;
+                                            content-height: root.workspace-files.length * 48px;
+                                            interactive: self.content-height > self.height;
+
+                                            for file[idx] in root.workspace-files : RecentRow {
+                                                y: idx * 48px;
+                                                width: ws-scroll.width;
+                                                title: file;
+                                                detail: "PDF document";
+                                                badge: "";
+                                                clicked => { root.open-workspace-file(idx); }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        height: 1px;
+                                        background: #2a3442;
                                     }
                                 }
 
@@ -5216,20 +5453,6 @@ export component MainWindow inherits Window {
                                     color: #8593a5;
                                     font-size: 11px;
                                 }
-
-                                Text {
-                                    text: "Page-turn sound volume";
-                                    color: #d9e2ee;
-                                    font-size: 12px;
-                                    font-weight: 700;
-                                }
-
-                                VolumeSlider {
-                                    fraction: root.sound-volume / 100;
-                                    changed(fraction) => {
-                                        root.set-sound-volume(fraction * 100);
-                                    }
-                                }
                             }
 
                             VerticalLayout {
@@ -5306,6 +5529,296 @@ export component MainWindow inherits Window {
                                 ShortcutRow { keys: "Esc"; action: "Close search or dialog"; }
                                 ShortcutRow { keys: "Ctrl/⌘ Q"; action: "Quit Pustaka"; }
                                 Rectangle { height: 1px; background: transparent; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // Settings page (grouped tabs; new settings land here)
+            // ---------------------------------------------------------------
+            if root.settings-open : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                background: @linear-gradient(160deg, #1b1f27 0%, #12151b 55%, #0a0c10 100%);
+                clip: true;
+
+                VerticalLayout {
+                    padding-left: 28px;
+                    padding-right: 28px;
+                    padding-top: 24px;
+                    padding-bottom: 22px;
+                    spacing: 16px;
+
+                    HorizontalLayout {
+                        spacing: 14px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: "Settings";
+                            color: #f4ede1;
+                            font-size: 24px;
+                            font-weight: 700;
+                            horizontal-stretch: 1;
+                        }
+
+                        ToolButton {
+                            text: "Close";
+                            width: 80px;
+                            height: 32px;
+                            clicked => {
+                                root.settings-open = false;
+                                keys.focus();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        border-radius: 14px;
+                        background: #151a22ee;
+                        border-width: 1px;
+                        border-color: #2e3643;
+                        clip: true;
+
+                        HorizontalLayout {
+                            // Tab rail
+                            Rectangle {
+                                width: 178px;
+                                background: #10151c;
+
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 4px;
+                                    alignment: start;
+
+                                    ToolButton {
+                                        text: "General";
+                                        primary: root.settings-tab == 0;
+                                        height: 32px;
+                                        clicked => { root.settings-tab = 0; }
+                                    }
+                                    ToolButton {
+                                        text: "Sound";
+                                        primary: root.settings-tab == 1;
+                                        height: 32px;
+                                        clicked => { root.settings-tab = 1; }
+                                    }
+                                    ToolButton {
+                                        text: "Animation";
+                                        primary: root.settings-tab == 2;
+                                        height: 32px;
+                                        clicked => { root.settings-tab = 2; }
+                                    }
+                                    ToolButton {
+                                        text: "Experimental";
+                                        primary: root.settings-tab == 3;
+                                        height: 32px;
+                                        clicked => { root.settings-tab = 3; }
+                                    }
+
+                                    Rectangle {
+                                        vertical-stretch: 1;
+                                        background: transparent;
+                                    }
+
+                                    Text {
+                                        text: "More settings will appear here as features land.";
+                                        color: #6e7888;
+                                        font-size: 10px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 1px;
+                                background: #2a3442;
+                            }
+
+                            // Tab content
+                            if root.settings-tab == 0 : VerticalLayout {
+                                padding: 20px;
+                                spacing: 12px;
+                                alignment: start;
+                                horizontal-stretch: 1;
+
+                                Text {
+                                    text: "General";
+                                    color: #f4ede1;
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                }
+
+                                Text {
+                                    text: "Toolbar position";
+                                    color: #d9e2ee;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+
+                                    ToolButton {
+                                        text: "Top";
+                                        width: 70px;
+                                        height: 30px;
+                                        primary: root.toolbar-position == 0;
+                                        clicked => { root.toolbar-position = 0; }
+                                    }
+                                    ToolButton {
+                                        text: "Left";
+                                        width: 70px;
+                                        height: 30px;
+                                        primary: root.toolbar-position == 1;
+                                        clicked => { root.toolbar-position = 1; }
+                                    }
+                                    ToolButton {
+                                        text: "Right";
+                                        width: 70px;
+                                        height: 30px;
+                                        primary: root.toolbar-position == 2;
+                                        clicked => { root.toolbar-position = 2; }
+                                    }
+                                    ToolButton {
+                                        text: "Bottom";
+                                        width: 84px;
+                                        height: 30px;
+                                        primary: root.toolbar-position == 3;
+                                        clicked => { root.toolbar-position = 3; }
+                                    }
+                                    ToolButton {
+                                        text: "Floating";
+                                        width: 84px;
+                                        height: 30px;
+                                        primary: root.toolbar-position == 4;
+                                        clicked => { root.toolbar-position = 4; }
+                                    }
+                                }
+
+                                Text {
+                                    text: "Welcome tools pane";
+                                    color: #d9e2ee;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+
+                                CheckPill {
+                                    label: "Compact tools pane (icons only)";
+                                    checked: root.tools-pane-compact;
+                                    toggled => { root.toggle-tools-pane(); }
+                                }
+
+                                Text {
+                                    text: "Window position, per-document reading positions, and recents restore automatically on startup.";
+                                    color: #8f9eb0;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            if root.settings-tab == 1 : VerticalLayout {
+                                padding: 20px;
+                                spacing: 12px;
+                                alignment: start;
+                                horizontal-stretch: 1;
+
+                                Text {
+                                    text: "Sound";
+                                    color: #f4ede1;
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                }
+
+                                CheckPill {
+                                    label: "Page-turn sound";
+                                    checked: root.sound-enabled;
+                                    toggled => { root.toggle-sound(); }
+                                }
+
+                                Text {
+                                    text: "Page-turn volume";
+                                    color: #d9e2ee;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+
+                                VolumeSlider {
+                                    fraction: root.sound-volume / 100;
+                                    changed(fraction) => {
+                                        root.set-sound-volume(fraction * 100);
+                                    }
+                                }
+
+                                Text {
+                                    text: "Default is 70%. Stored in preferences.txt and applied to flip sounds immediately.";
+                                    color: #8f9eb0;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            if root.settings-tab == 2 : VerticalLayout {
+                                padding: 20px;
+                                spacing: 12px;
+                                alignment: start;
+                                horizontal-stretch: 1;
+
+                                Text {
+                                    text: "Animation";
+                                    color: #f4ede1;
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                }
+
+                                CheckPill {
+                                    label: "Fast page turns (half-duration flips)";
+                                    checked: root.flip-fast;
+                                    toggled => { root.set-flip-fast(!root.flip-fast); }
+                                }
+
+                                Text {
+                                    text: "Rapid navigation queues flips while an animation runs, so holding an arrow key or clicking page edges keeps turning pages without gaps or lost input, at either speed.";
+                                    color: #8f9eb0;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            if root.settings-tab == 3 : VerticalLayout {
+                                padding: 20px;
+                                spacing: 12px;
+                                alignment: start;
+                                horizontal-stretch: 1;
+
+                                Text {
+                                    text: "Experimental";
+                                    color: #f4ede1;
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                }
+
+                                Rectangle {
+                                    opacity: 0.55;
+
+                                    CheckPill {
+                                        label: "Built-in MCP bridge";
+                                        checked: false;
+                                        toggled => { }
+                                    }
+                                }
+
+                                Text {
+                                    text: "Coming later: this toggle will activate the internal MCP server when that feature lands. It has no effect yet and is stored here so the setting has a home.";
+                                    color: #8f9eb0;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
                             }
                         }
                     }
@@ -5475,6 +5988,15 @@ export component MainWindow inherits Window {
                         Rectangle {
                             height: 1px;
                             background: #ffffff1f;
+                        }
+
+                        ContextMenuRow {
+                            text: "Bookmark this page";
+                            checked: root.context-bookmarked;
+                            clicked => {
+                                root.context-toggle-bookmark();
+                                keys.focus();
+                            }
                         }
 
                         if root.context-has-comment : Rectangle {

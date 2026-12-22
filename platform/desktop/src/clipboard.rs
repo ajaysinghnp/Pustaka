@@ -3,6 +3,7 @@
 /// Write plain text to the system clipboard.
 pub trait TextClipboard {
     fn set_text(&mut self, text: &str) -> Result<(), String>;
+    fn get_text(&mut self) -> Result<String, String>;
 }
 
 /// Native clipboard implementation backed by `arboard` (already used by
@@ -11,6 +12,11 @@ pub trait TextClipboard {
 pub struct SystemClipboard;
 
 impl TextClipboard for SystemClipboard {
+    fn get_text(&mut self) -> Result<String, String> {
+        let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+        clipboard.get_text().map_err(|error| error.to_string())
+    }
+
     fn set_text(&mut self, text: &str) -> Result<(), String> {
         let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
         clipboard
