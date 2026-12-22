@@ -1763,6 +1763,8 @@ export component MainWindow inherits Window {
     in-out property <string> tool-page-category: "";
     in-out property <string> tool-page-description: "";
     in-out property <[string]> tool-page-features;
+    // Set from the winit window event filter while an OS file drag hovers.
+    in-out property <bool> drag-hover: false;
 
     // About dialog + app metadata.
     in-out property <bool> show-about: false;
@@ -1823,6 +1825,7 @@ export component MainWindow inherits Window {
     callback rotate-right();
     callback rotate-page(int, bool);
     callback set-tool(int);
+    callback page-hover-changed(bool);
     callback highlight-color-changed(int);
     callback selection-begin(int, float, float);
     callback selection-update(int, float, float);
@@ -2531,6 +2534,17 @@ export component MainWindow inherits Window {
                                     ? (1.0 - root.flip-progress) * page.unit-width
                                     : ((root.back-opening || root.back-closing || root.open-spread) ? page.unit-width : 0px)))
                             : 0px;
+                        // True while the pointer is anywhere over the page
+                        // block (including its edge/corner and text surfaces).
+                        property <bool> pointer-over-page:
+                            context-surface.has-hover
+                            || next-edge-zone.has-hover || prev-edge-zone.has-hover
+                            || next-top-corner.has-hover || next-bottom-corner.has-hover
+                            || prev-top-corner.has-hover || prev-bottom-corner.has-hover
+                            || (root.tool-mode != 0 && (select-left.has-hover || select-right.has-hover));
+                        changed pointer-over-page => {
+                            root.page-hover-changed(self.pointer-over-page);
+                        }
                         // Every turning plane pivots on the book's binding edge.
                         property <length> hinge-x: root.spread
                             ? page.spine-x
@@ -3334,7 +3348,7 @@ export component MainWindow inherits Window {
                         // Right-click context surface for the open page area.
                         // Hit targets and text surfaces below are declared later
                         // (above it) and forward right-clicks themselves.
-                        TouchArea {
+                        context-surface := TouchArea {
                             x: 0px;
                             y: 0px;
                             width: 100%;
@@ -3464,13 +3478,17 @@ export component MainWindow inherits Window {
 
                         // Text selection/highlight drag surface. Only active
                         // when Select or Highlight tool is armed, so normal
-                        // page-turn clicks and corners stay unchanged.
-                        if root.tool-mode != 0 && !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                        // page-turn clicks and corners stay unchanged. It is
+                        // always instantiated (just hidden) so hover tracking
+                        // can reference its touch areas.
+                        Rectangle {
                             x: 0px;
                             y: 0px;
                             width: 100%;
                             height: 100%;
                             background: transparent;
+                            visible: root.tool-mode != 0 && !root.closed-single
+                                && !root.flipping && !root.single-transition;
 
                             select-left := TouchArea {
                                 x: 0px;
@@ -3509,11 +3527,12 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            if root.open-spread && root.has-right-page : TouchArea {
+                            select-right := TouchArea {
                                 x: page.spine-x;
                                 y: 0px;
                                 width: page.right-width;
                                 height: 100%;
+                                visible: root.open-spread && root.has-right-page;
                                 mouse-cursor: text;
                                 pointer-event(event) => {
                                     if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
@@ -3920,10 +3939,10 @@ export component MainWindow inherits Window {
                     alignment: start;
                     cross-axis-alignment: center;
 
-                    // Toolbar order: open, home | page nav | select,
-                    // highlight (color dropdown), search | rotate,
-                    // bookmark | zoom, fit | print, fullscreen, comment,
-                    // sound, comments pane, dock, about.
+                    // Toolbar order: open, home | select, highlight
+                    // (color dropdown), search | rotate, bookmark, comment |
+                    // zoom, fit | print, fullscreen, page nav, sound,
+                    // comments pane, dock, about.
                     ToolGroup {
                         vertical: toolbar.vertical;
 
@@ -3940,61 +3959,6 @@ export component MainWindow inherits Window {
                             icon: "M3 11 L12 3 L21 11 M5.5 9.5 L5.5 20 L9.5 20 L9.5 14 L14.5 14 L14.5 20 L18.5 20 L18.5 9.5";
                             tip: "Home";
                             clicked => { root.home-clicked(); }
-                        }
-                    }
-
-                    // Page navigation. Prev/Next stay enabled while a flip
-                    // animation runs so rapid input queues the next flip.
-                    ToolGroup {
-                        vertical: toolbar.vertical;
-
-                        IconButton {
-                            vertical: toolbar.vertical;
-                            icon: "M15 5 L8 12 L15 19";
-                            tip: "Previous page (← / PageUp)";
-                            enabled: root.can-prev;
-                            clicked => { root.prev-clicked(); }
-                        }
-
-                        IconButton {
-                            vertical: toolbar.vertical;
-                            icon: "M9 5 L16 12 L9 19";
-                            tip: "Next page (→ / PageDown / Space)";
-                            enabled: root.can-next;
-                            clicked => { root.next-clicked(); }
-                        }
-
-                        PageInput {
-                            width: toolbar.vertical ? 70px : (toolbar.compact ? 44px : 48px);
-                            height: toolbar.vertical ? 28px : (toolbar.compact ? 28px : 30px);
-                            text <=> root.page-input;
-                            accepted(text) => {
-                                root.goto-page(text);
-                                keys.focus();
-                            }
-                            escape => {
-                                if (root.show-about) {
-                                    root.show-about = false;
-                                } else if (root.show-dock-menu) {
-                                    root.show-dock-menu = false;
-                                } else if (root.search-open) {
-                                    root.search-close();
-                                } else {
-                                    root.escape-pressed();
-                                }
-                                keys.focus();
-                            }
-                        }
-
-                        Text {
-                            text: root.page-label;
-                            width: toolbar.vertical ? 70px : (toolbar.compact ? 52px : 60px);
-                            height: toolbar.vertical ? 16px : 20px;
-                            color: #aab3c0;
-                            font-size: 11px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            overflow: elide;
                         }
                     }
 
@@ -4166,6 +4130,20 @@ export component MainWindow inherits Window {
                                 keys.focus();
                             }
                         }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M4 5 H20 V16 H10 L5 20 V16 H4 Z";
+                            tip: root.tool-mode == 3
+                                ? "Comment tool (on) · click a page to attach a comment"
+                                : "Comment tool (click a page to attach a comment)";
+                            active: root.tool-mode == 3;
+                            enabled: !root.welcome && !root.flipping;
+                            clicked => {
+                                root.set-tool(root.tool-mode == 3 ? 0 : 3);
+                                keys.focus();
+                            }
+                        }
                     }
 
                     // Zoom controls + fit.
@@ -4204,14 +4182,14 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    // Print, fullscreen, comment, sound, comments pane,
-                    // dock position, about.
+                    // Print, fullscreen, page navigation, sound, comments
+                    // pane, dock position, about.
                     ToolGroup {
                         vertical: toolbar.vertical;
 
                         IconButton {
                             vertical: toolbar.vertical;
-                            icon: "M7 8 L7 4 L17 4 L17 8 M5 8 L19 8 L19 16 L17 16 L17 20 L7 20 L7 16 L5 16 Z";
+                            icon: "M6 9 L6 3 L18 3 L18 9 M4 9 L20 9 L20 17 L16 17 M8 17 L8 21 L16 21 L16 17 M8 13 L16 13";
                             tip: "Print document (Ctrl/Cmd+P)";
                             enabled: !root.welcome;
                             clicked => { root.print-document(); }
@@ -4227,18 +4205,56 @@ export component MainWindow inherits Window {
                             clicked => { root.toggle-fullscreen(); }
                         }
 
+                        // Page navigation (after fullscreen, per the toolbar
+                        // order). Prev/Next stay enabled while a flip animation
+                        // runs so rapid input queues the next flip.
                         IconButton {
                             vertical: toolbar.vertical;
-                            icon: "M4 5 H20 V16 H10 L5 20 V16 H4 Z";
-                            tip: root.tool-mode == 3
-                                ? "Comment tool (on) · click a page to attach a comment"
-                                : "Comment tool (click a page to attach a comment)";
-                            active: root.tool-mode == 3;
-                            enabled: !root.welcome && !root.flipping;
-                            clicked => {
-                                root.set-tool(root.tool-mode == 3 ? 0 : 3);
+                            icon: "M15 5 L8 12 L15 19";
+                            tip: "Previous page (← / PageUp)";
+                            enabled: root.can-prev;
+                            clicked => { root.prev-clicked(); }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M9 5 L16 12 L9 19";
+                            tip: "Next page (→ / PageDown / Space)";
+                            enabled: root.can-next;
+                            clicked => { root.next-clicked(); }
+                        }
+
+                        PageInput {
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 44px : 48px);
+                            height: toolbar.vertical ? 28px : (toolbar.compact ? 28px : 30px);
+                            text <=> root.page-input;
+                            accepted(text) => {
+                                root.goto-page(text);
                                 keys.focus();
                             }
+                            escape => {
+                                if (root.show-about) {
+                                    root.show-about = false;
+                                } else if (root.show-dock-menu) {
+                                    root.show-dock-menu = false;
+                                } else if (root.search-open) {
+                                    root.search-close();
+                                } else {
+                                    root.escape-pressed();
+                                }
+                                keys.focus();
+                            }
+                        }
+
+                        Text {
+                            text: root.page-label;
+                            width: toolbar.vertical ? 70px : (toolbar.compact ? 52px : 60px);
+                            height: toolbar.vertical ? 16px : 20px;
+                            color: #aab3c0;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
                         }
 
                         IconButton {
@@ -4952,8 +4968,10 @@ export component MainWindow inherits Window {
                                     // the compact icon-only strip (also in
                                     // View menu and Settings).
                                     Rectangle {
-                                        width: 28px;
-                                        height: 24px;
+                                        // In the icon-only pane the toggle matches the
+                                        // size of the surrounding tool icons.
+                                        width: root.tools-pane-compact ? 34px : 28px;
+                                        height: root.tools-pane-compact ? 30px : 24px;
                                         border-radius: 6px;
                                         background: pane-toggle.has-hover ? #2a3545 : #202732;
                                         border-width: 1px;
@@ -4964,15 +4982,15 @@ export component MainWindow inherits Window {
                                         }
 
                                         Path {
-                                            width: 16px;
-                                            height: 16px;
-                                            x: (parent.width - 16px) / 2;
-                                            y: (parent.height - 16px) / 2;
+                                            width: root.tools-pane-compact ? 22px : 16px;
+                                            height: root.tools-pane-compact ? 22px : 16px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
                                             viewbox-width: 24;
                                             viewbox-height: 24;
                                             commands: root.tools-pane-compact
-                                                ? "M4 5 L10 5 L10 19 L4 19 Z M14 5 L20 5 L20 19 L14 19 Z M15.5 9 L18.5 12 L15.5 15"
-                                                : "M4 5 L10 5 L10 19 L4 19 Z M14 5 L20 5 L20 19 L14 19 Z M8.5 9 L5.5 12 L8.5 15";
+                                                ? "M2 4 L9 4 L9 20 L2 20 Z M13 4 L22 4 L22 20 L13 20 Z M15 9 L18 12 L15 15"
+                                                : "M2 4 L9 4 L9 20 L2 20 Z M13 4 L22 4 L22 20 L13 20 Z M19 9 L16 12 L19 15";
                                             fill: transparent;
                                             stroke: #a9b6c8;
                                             stroke-width: 1.8px;
@@ -5019,11 +5037,10 @@ export component MainWindow inherits Window {
                                             ready: tool.ready;
                                             selected: idx == root.active-tool-index;
                                             clicked => {
-                                                if (tool.ready) {
-                                                    root.open-clicked();
-                                                } else {
-                                                    root.tool-clicked(idx);
-                                                }
+                                                // Tools act like tabs: selecting one
+                                                // switches to its page (the ready
+                                                // reader shows recent documents).
+                                                root.tool-clicked(idx);
                                             }
                                         }
                                     }
@@ -5048,7 +5065,6 @@ export component MainWindow inherits Window {
                             if !root.tool-page-open : VerticalLayout {
                                 padding: 14px;
                                 spacing: 8px;
-                                alignment: start;
 
                                 // Drag-and-drop / browse input: click opens
                                 // the file selector; dropping a PDF on this
@@ -5058,6 +5074,10 @@ export component MainWindow inherits Window {
                                 drop-box := DropArea {
                                     horizontal-stretch: 1;
                                     height: 66px;
+                                    // External file drags are reported by the winit
+                                    // window event filter (Slint's DropArea only
+                                    // handles drags started inside the window).
+                                    property <bool> active: self.has-drag || root.drag-hover;
                                     can-drop(event) => {
                                         root.drop-can-accept(event.data) ? DragAction.copy : DragAction.none
                                     }
@@ -5070,9 +5090,11 @@ export component MainWindow inherits Window {
                                         width: 100%;
                                         height: 100%;
                                         border-radius: 12px;
-                                        background: drop-box.has-drag ? #1d2f45 : #171e28;
-                                        border-width: 1.5px;
-                                        border-color: drop-box.has-drag ? #5f8fc4 : #39465a;
+                                        background: drop-box.active
+                                            ? @linear-gradient(180deg, #23405f 0%, #182c44 100%)
+                                            : #171e28;
+                                        border-width: drop-box.active ? 2.5px : 1.5px;
+                                        border-color: drop-box.active ? #7fb2ec : #39465a;
                                     }
 
                                     VerticalLayout {
@@ -5083,14 +5105,16 @@ export component MainWindow inherits Window {
                                             alignment: center;
 
                                             Path {
-                                                width: 22px;
-                                                height: 22px;
+                                                width: drop-box.active ? 25px : 22px;
+                                                height: drop-box.active ? 25px : 22px;
                                                 viewbox-width: 24;
                                                 viewbox-height: 24;
-                                                commands: "M12 15 L12 4 M7 9 L12 4 L17 9 M4 15 L4 19 A2 2 0 0 0 6 21 L18 21 A2 2 0 0 0 20 19 L20 15";
+                                                commands: drop-box.active
+                                                    ? "M12 3 L12 14 M7 9 L12 14 L17 9 M4 15 L4 19 A2 2 0 0 0 6 21 L18 21 A2 2 0 0 0 20 19 L20 15"
+                                                    : "M12 15 L12 4 M7 9 L12 4 L17 9 M4 15 L4 19 A2 2 0 0 0 6 21 L18 21 A2 2 0 0 0 20 19 L20 15";
                                                 fill: transparent;
-                                                stroke: drop-box.has-drag ? #9cc4ee : #8fa1b5;
-                                                stroke-width: 1.8px;
+                                                stroke: drop-box.active ? #cfe4ff : #8fa1b5;
+                                                stroke-width: drop-box.active ? 2.2px : 1.8px;
                                                 stroke-line-cap: round;
                                                 stroke-line-join: round;
                                                 anti-alias: true;
@@ -5098,16 +5122,20 @@ export component MainWindow inherits Window {
                                         }
 
                                         Text {
-                                            text: "Drag & drop a PDF here";
-                                            color: drop-box.has-drag ? #d9e8fa : #c7d1df;
+                                            text: drop-box.active
+                                                ? "Release to open PDF"
+                                                : "Drag & drop a PDF here";
+                                            color: drop-box.active ? #eaf4ff : #c7d1df;
                                             font-size: 12px;
                                             font-weight: 600;
                                             horizontal-alignment: center;
                                         }
 
                                         Text {
-                                            text: "or click to browse";
-                                            color: #6e7888;
+                                            text: drop-box.active
+                                                ? "Drop is ready to receive the file"
+                                                : "or click to browse";
+                                            color: drop-box.active ? #a9c8ea : #6e7888;
                                             font-size: 11px;
                                             horizontal-alignment: center;
                                         }
@@ -5122,6 +5150,9 @@ export component MainWindow inherits Window {
                                 // Workspace: PDFs from the folder chosen
                                 // via File > Open Folder.
                                 if root.workspace-open : VerticalLayout {
+                                    // Workspace and Recent documents share the
+                                    // remaining height of this container.
+                                    vertical-stretch: root.workspace-files.length > 0 ? 1 : 0;
                                     spacing: 6px;
 
                                     HorizontalLayout {
@@ -5157,7 +5188,7 @@ export component MainWindow inherits Window {
 
                                     if root.workspace-files.length > 0 : Rectangle {
                                         horizontal-stretch: 1;
-                                        height: min(152px, root.workspace-files.length * 48px);
+                                        vertical-stretch: 1;
                                         background: transparent;
                                         clip: true;
 
@@ -5206,11 +5237,30 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                for doc[idx] in root.recent-documents : RecentRow {
-                                    title: doc.title;
-                                    detail: doc.detail;
-                                    badge: doc.badge;
-                                    clicked => { root.open-recent(idx); }
+                                // Recent documents scroll and share the
+                                // remaining height with the workspace.
+                                recent-scroll := Rectangle {
+                                    horizontal-stretch: 1;
+                                    vertical-stretch: 1;
+                                    background: transparent;
+                                    clip: true;
+
+                                    Flickable {
+                                        width: 100%;
+                                        height: 100%;
+                                        content-width: self.width;
+                                        content-height: root.recent-documents.length * 48px;
+                                        interactive: self.content-height > self.height;
+
+                                        for doc[idx] in root.recent-documents : RecentRow {
+                                            y: idx * 48px;
+                                            width: recent-scroll.width;
+                                            title: doc.title;
+                                            detail: doc.detail;
+                                            badge: doc.badge;
+                                            clicked => { root.open-recent(idx); }
+                                        }
+                                    }
                                 }
                             }
 
@@ -5227,7 +5277,7 @@ export component MainWindow inherits Window {
                                     cross-axis-alignment: center;
 
                                     Text {
-                                        text: "Click the selected tool again to return to recent documents.";
+                                        text: "Pick another tool in the pane to switch, or the reader tool to go back.";
                                         color: #6e7888;
                                         font-size: 11px;
                                         horizontal-stretch: 1;

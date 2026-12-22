@@ -18,6 +18,7 @@ use pustaka_platform_desktop::{
     PageTurnSound, Preferences, ReadingPosition, ReadingPositions, RecentFiles, RfdFileDialog,
     SystemClipboard, TextClipboard, WindowGeometry,
 };
+use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
 };
@@ -346,6 +347,8 @@ pub struct AppState {
     selection: Option<TextSelection>,
     selection_drag: Option<SelectionDrag>,
     active_tool: Option<usize>,
+    /// True while the Select tool was armed automatically by hovering the page.
+    auto_tool: bool,
 }
 
 #[derive(Default)]
@@ -510,6 +513,7 @@ impl AppState {
             selection: None,
             selection_drag: None,
             active_tool: None,
+            auto_tool: false,
         }
     }
 
@@ -1799,23 +1803,17 @@ fn set_highlight_color(ui: &MainWindow, state: &mut AppState, kind: i32) {
     push_text_overlays(ui, state);
 }
 
-/// Tools-menu activation: leaving the reader for the welcome page first
-/// (for placeholder tools), or opening the file dialog for the reader tool.
+/// Index of the ready Flipbook Reader entry (the welcome page's default).
+fn reader_tool_index() -> usize {
+    TOOL_CATALOG.iter().position(|tool| tool.ready).unwrap_or(0)
+}
+
+/// Tools-menu activation: leave an open document first, then select the tool.
 fn open_tool_from_menu(ui: &MainWindow, state: &mut AppState, index: i32) {
     let Ok(index) = usize::try_from(index) else {
         return;
     };
-    let Some(tool) = TOOL_CATALOG.get(index) else {
-        return;
-    };
-    if tool.ready {
-        if state.session.is_some() {
-            close_document(ui, state);
-            return;
-        }
-        if let Some(path) = state.dialog.pick_pdf() {
-            open_path(ui, state, path);
-        }
+    if TOOL_CATALOG.get(index).is_none() {
         return;
     }
     if state.session.is_some() {
@@ -1836,6 +1834,9 @@ fn set_sound_volume(ui: &MainWindow, state: &mut AppState, percent: f32) {
     }
 }
 
+/// Select a tool in the tools pane. Tools behave like tabs: selecting the
+/// already-selected tool keeps it selected instead of toggling it off. The
+/// ready reader tool shows the recent-documents page (the default).
 fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
     let Ok(index) = usize::try_from(index) else {
         return;
@@ -1843,17 +1844,12 @@ fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
     let Some(tool) = TOOL_CATALOG.get(index) else {
         return;
     };
-    if tool.ready {
-        return;
-    }
-    // Choosing the already-selected tool again returns the container to
-    // the recent-documents list (there is no separate Back navigation).
-    if state.active_tool == Some(index) && ui.get_tool_page_open() {
-        close_tool_placeholder(ui, state);
-        return;
-    }
     state.active_tool = Some(index);
     ui.set_active_tool_index(i32::try_from(index).unwrap_or(-1));
+    if tool.ready {
+        ui.set_tool_page_open(false);
+        return;
+    }
     let features: Vec<SharedString> = tool
         .features
         .iter()
@@ -1866,10 +1862,12 @@ fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
     ui.set_tool_page_features(ModelRc::new(VecModel::from(features)));
 }
 
+/// Return to the reader's default page and select its tool entry.
 fn close_tool_placeholder(ui: &MainWindow, state: &mut AppState) {
-    state.active_tool = None;
+    let reader = reader_tool_index();
+    state.active_tool = Some(reader);
     ui.set_tool_page_open(false);
-    ui.set_active_tool_index(-1);
+    ui.set_active_tool_index(i32::try_from(reader).unwrap_or(0));
 }
 
 fn push_tools(ui: &MainWindow) {
@@ -2304,6 +2302,7 @@ fn open_source(
             state.selection = None;
             state.selection_drag = None;
             state.tool_mode = TextTool::Read;
+            state.auto_tool = false;
             state.active_tool = None;
             state.comments_open = false;
             state.comment_editor = None;
@@ -2461,9 +2460,11 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.selection = None;
     state.selection_drag = None;
     state.tool_mode = TextTool::Read;
-    state.active_tool = None;
+    state.auto_tool = false;
+    let reader = reader_tool_index();
+    state.active_tool = Some(reader);
     ui.set_tool_page_open(false);
-    ui.set_active_tool_index(-1);
+    ui.set_active_tool_index(i32::try_from(reader).unwrap_or(0));
     ui.set_comments_open(false);
     ui.set_comment_editor_open(false);
     ui.set_context_menu_open(false);
@@ -3064,6 +3065,53 @@ fn rotate_page(ui: &MainWindow, state: &mut AppState, side: usize, clockwise: bo
 pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
     let weak = ui.as_weak();
     push_tools(ui);
+    // The reader is the default welcome page, so its tool tile starts selected.
+    let reader = reader_tool_index();
+    ui.set_active_tool_index(i32::try_from(reader).unwrap_or(0));
+    if let Ok(mut state) = state.try_borrow_mut() {
+        state.active_tool = Some(reader);
+    }
+
+    // Slint's DropArea only handles drags started inside the window, so
+    // listen to winit's OS file-drop events for files dragged in from the
+    // desktop/file manager.
+    {
+        let drop_state = state.clone();
+        let drop_weak = weak.clone();
+        ui.window().on_winit_window_event(move |_, event| match event {
+            winit::event::WindowEvent::HoveredFile(_) => {
+                if let Some(ui) = drop_weak.upgrade() {
+                    ui.set_drag_hover(true);
+                }
+                EventResult::Propagate
+            }
+            winit::event::WindowEvent::HoveredFileCancelled => {
+                if let Some(ui) = drop_weak.upgrade() {
+                    ui.set_drag_hover(false);
+                }
+                EventResult::Propagate
+            }
+            winit::event::WindowEvent::DroppedFile(path) => {
+                if let Some(ui) = drop_weak.upgrade() {
+                    ui.set_drag_hover(false);
+                    if let Ok(mut state) = drop_state.try_borrow_mut() {
+                        if path
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                        {
+                            open_path(&ui, &mut state, path.clone());
+                        } else {
+                            state.status =
+                                "Only PDF files can be opened by dropping.".to_string();
+                            ui.set_status_text(state.status.clone().into());
+                        }
+                    }
+                }
+                EventResult::PreventDefault
+            }
+            _ => EventResult::Propagate,
+        });
+    }
 
     ui.on_open_clicked({
         let state = state.clone();
@@ -3503,7 +3551,31 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move |tool| {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
+                    // An explicit choice ends any hover-driven selection.
+                    state.auto_tool = false;
                     set_tool(&ui, &mut state, tool);
+                }
+            }
+        }
+    });
+
+    // While no tool is armed, hovering the page block arms the Select tool,
+    // and leaving it disarms it again. Explicitly chosen tools are untouched.
+    ui.on_page_hover_changed({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |inside| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if inside {
+                        if state.tool_mode == TextTool::Read && !state.auto_tool {
+                            state.auto_tool = true;
+                            set_tool(&ui, &mut state, 1);
+                        }
+                    } else if state.auto_tool {
+                        state.auto_tool = false;
+                        set_tool(&ui, &mut state, 0);
+                    }
                 }
             }
         }

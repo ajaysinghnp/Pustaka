@@ -4,6 +4,7 @@
 //! files, preference/position/highlight persistence, clipboard access, sound
 //! playback) behind small interfaces consumed by the desktop app shell.
 
+pub mod app_menu;
 pub mod audio;
 pub mod bookmarks;
 pub mod clipboard;
