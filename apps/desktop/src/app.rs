@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use pustaka_contract::{
     DocumentEngine, DocumentHandle, DocumentSource, PageIndex, PageInfo, PustakaError,
     ReaderAction, ReaderState, RenderRequest, RenderedPage, SearchMatch, SearchOptions, Viewport,
+    A4_ASPECT,
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{
@@ -104,26 +105,29 @@ struct CachedPage {
     bytes: usize,
 }
 
+type PageCacheKey = (PageIndex, u16);
+
 #[derive(Default)]
 struct PageCache {
-    entries: HashMap<PageIndex, CachedPage>,
-    order: VecDeque<PageIndex>,
+    entries: HashMap<PageCacheKey, CachedPage>,
+    order: VecDeque<PageCacheKey>,
     bytes: usize,
 }
 
 impl PageCache {
-    fn get(&self, page_index: PageIndex) -> Option<Image> {
+    fn get(&self, page_index: PageIndex, rotation: u16) -> Option<Image> {
         self.entries
-            .get(&page_index)
+            .get(&(page_index, rotation))
             .map(|entry| entry.image.clone())
     }
 
-    fn insert(&mut self, page_index: PageIndex, image: Image, bytes: usize) {
-        if self.entries.contains_key(&page_index) {
+    fn insert(&mut self, page_index: PageIndex, rotation: u16, image: Image, bytes: usize) {
+        let key = (page_index, rotation);
+        if self.entries.contains_key(&key) {
             return;
         }
-        self.entries.insert(page_index, CachedPage { image, bytes });
-        self.order.push_back(page_index);
+        self.entries.insert(key, CachedPage { image, bytes });
+        self.order.push_back(key);
         self.bytes = self.bytes.saturating_add(bytes);
         self.evict();
     }
@@ -178,9 +182,18 @@ impl AppState {
         }
     }
 
+    /// Extra clockwise rotation for one page, from the active session.
+    fn page_rotation(&self, page_index: PageIndex) -> u16 {
+        self.session
+            .as_ref()
+            .map(|session| session.page_rotation(page_index))
+            .unwrap_or(0)
+    }
+
     /// Render a page image, reusing the per-document cache when possible.
-    fn page_image(&mut self, page_index: PageIndex) -> Result<Image, PustakaError> {
-        if let Some(image) = self.cache.get(page_index) {
+    fn page_image(&mut self, page_index: PageIndex, rotation: u16) -> Result<Image, PustakaError> {
+        let rotation = rotation % 360;
+        if let Some(image) = self.cache.get(page_index, rotation) {
             return Ok(image);
         }
 
@@ -188,25 +201,37 @@ impl AppState {
             .handle
             .ok_or(PustakaError::DocumentNotFound(DocumentHandle(0)))?;
         let page_info = self.engine.page_info(handle, page_index)?;
-        let (width, height) = render_dimensions(&page_info);
-        let request = RenderRequest::new(page_index, width, height);
+        let (width, height) = render_dimensions(&page_info, rotation);
+        let request = RenderRequest {
+            rotation,
+            ..RenderRequest::new(page_index, width, height)
+        };
         let rendered = self.engine.render_page(handle, &request)?;
         let bytes = rendered.pixels.len();
         let image = to_image(&rendered);
-        self.cache.insert(page_index, image.clone(), bytes);
+        self.cache
+            .insert(page_index, rotation, image.clone(), bytes);
         Ok(image)
     }
 
-    fn render_visible_pages(&mut self, visible: &[PageIndex]) -> Result<ViewImages, PustakaError> {
+    fn render_visible_pages(
+        &mut self,
+        visible: &[PageIndex],
+        rotations: &[u16],
+    ) -> Result<ViewImages, PustakaError> {
         let Some((&first, rest)) = visible.split_first() else {
             return Err(PustakaError::PageOutOfRange {
                 page_index: 0,
                 page_count: 0,
             });
         };
-        let left = self.page_image(first)?;
+        let first_rotation = rotations.first().copied().unwrap_or(0);
+        let left = self.page_image(first, first_rotation)?;
         let right = match rest.first() {
-            Some(&second) => Some(self.page_image(second)?),
+            Some(&second) => {
+                let second_rotation = rotations.get(1).copied().unwrap_or(0);
+                Some(self.page_image(second, second_rotation)?)
+            }
             None => None,
         };
         Ok(ViewImages { left, right })
@@ -220,7 +245,7 @@ impl AppState {
                 right: None,
             });
         }
-        self.render_visible_pages(&state.visible_pages)
+        self.render_visible_pages(&state.visible_pages, &state.visible_page_rotations)
     }
 
     /// Render the page that would be revealed by turning forward/backward.
@@ -243,7 +268,7 @@ impl AppState {
         if target_state.at_front_cover || target_state.at_back_cover {
             return (Image::default(), true);
         }
-        match self.render_visible_pages(&target_state.visible_pages) {
+        match self.render_state_pages(&target_state) {
             Ok(images) => {
                 if forward {
                     (images.right.unwrap_or(images.left), false)
@@ -311,7 +336,11 @@ fn run_search(ui: &MainWindow, state: &mut AppState) {
     }
 }
 
-fn highlights_for_page(state: &AppState, page: Option<PageIndex>) -> Vec<HighlightRect> {
+fn highlights_for_page(
+    state: &AppState,
+    page: Option<PageIndex>,
+    rotation: u16,
+) -> Vec<HighlightRect> {
     let Some(page) = page else {
         return Vec::new();
     };
@@ -325,11 +354,12 @@ fn highlights_for_page(state: &AppState, page: Option<PageIndex>) -> Vec<Highlig
         }
         let active = state.search.active == Some(index);
         for rect in &found.rects {
+            let rotated = rect.rotated_clockwise(rotation);
             highlights.push(HighlightRect {
-                x: rect.x,
-                y: rect.y,
-                w: rect.width,
-                h: rect.height,
+                x: rotated.x,
+                y: rotated.y,
+                w: rotated.width,
+                h: rotated.height,
                 active,
             });
         }
@@ -338,13 +368,24 @@ fn highlights_for_page(state: &AppState, page: Option<PageIndex>) -> Vec<Highlig
 }
 
 fn push_highlights(ui: &MainWindow, state: &AppState) {
-    let visible = state
+    let (visible, rotations) = state
         .session
         .as_ref()
-        .map(|session| session.state().visible_pages)
+        .map(|session| {
+            let state = session.state();
+            (state.visible_pages, state.visible_page_rotations)
+        })
         .unwrap_or_default();
-    let left = highlights_for_page(state, visible.first().copied());
-    let right = highlights_for_page(state, visible.get(1).copied());
+    let left = highlights_for_page(
+        state,
+        visible.first().copied(),
+        rotations.first().copied().unwrap_or(0),
+    );
+    let right = highlights_for_page(
+        state,
+        visible.get(1).copied(),
+        rotations.get(1).copied().unwrap_or(0),
+    );
     ui.set_left_highlights(ModelRc::new(VecModel::from(left)));
     ui.set_right_highlights(ModelRc::new(VecModel::from(right)));
 }
@@ -464,8 +505,10 @@ fn default_viewport() -> Viewport {
     }
 }
 
-fn render_dimensions(page_info: &PageInfo) -> (u32, u32) {
-    let aspect = page_info.aspect_ratio().clamp(0.05, 20.0);
+fn render_dimensions(page_info: &PageInfo, extra_rotation: u16) -> (u32, u32) {
+    let aspect = page_info
+        .aspect_ratio_with_extra_rotation(extra_rotation)
+        .clamp(0.05, 20.0);
     if aspect >= 1.0 {
         (
             PAGE_RENDER_LONG_EDGE.round() as u32,
@@ -581,15 +624,51 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
 
     if let Some(handle) = state.handle {
         if reader.page_count > 0 {
-            let aspect_page = if reader.at_back_cover {
-                reader.page_count.saturating_sub(1)
-            } else if reader.at_front_cover {
-                0
-            } else {
-                reader.visible_pages.first().copied().unwrap_or(0)
-            };
-            if let Ok(page_info) = state.engine.page_info(handle, aspect_page) {
-                ui.set_book_aspect(page_info.aspect_ratio().clamp(0.05, 20.0));
+            if reader.at_front_cover || reader.at_back_cover {
+                // Synthetic covers keep the document's natural page shape;
+                // per-page rotation only applies to interior pages.
+                let aspect_page = if reader.at_back_cover {
+                    reader.page_count.saturating_sub(1)
+                } else {
+                    0
+                };
+                if let Ok(page_info) = state.engine.page_info(handle, aspect_page) {
+                    let aspect = page_info.aspect_ratio().clamp(0.05, 20.0);
+                    ui.set_book_aspect(aspect);
+                    ui.set_right_book_aspect(aspect);
+                }
+            } else if let Some(&first_page) = reader.visible_pages.first() {
+                let first_rotation = reader.visible_page_rotations.first().copied().unwrap_or(0);
+                let left_aspect = state
+                    .engine
+                    .page_info(handle, first_page)
+                    .map(|info| {
+                        info.aspect_ratio_with_extra_rotation(first_rotation)
+                            .clamp(0.05, 20.0)
+                    })
+                    .unwrap_or(A4_ASPECT);
+                let right_aspect = if reader.spread {
+                    match (
+                        reader.visible_pages.get(1).copied(),
+                        reader.visible_page_rotations.get(1).copied(),
+                    ) {
+                        (Some(second_page), Some(second_rotation)) => state
+                            .engine
+                            .page_info(handle, second_page)
+                            .map(|info| {
+                                info.aspect_ratio_with_extra_rotation(second_rotation)
+                                    .clamp(0.05, 20.0)
+                            })
+                            .unwrap_or(left_aspect),
+                        // A lone last page leaves a blank page of the same
+                        // shape as its neighbor inside the spread.
+                        _ => left_aspect,
+                    }
+                } else {
+                    left_aspect
+                };
+                ui.set_book_aspect(left_aspect);
+                ui.set_right_book_aspect(right_aspect);
             }
         }
     }
@@ -630,7 +709,8 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     if reader.at_front_cover {
         // Lifting the closed front cover previews the first real PDF page.
         let peek = if reader.page_count > 0 {
-            state.page_image(0).unwrap_or_default()
+            let rotation = state.page_rotation(0);
+            state.page_image(0, rotation).unwrap_or_default()
         } else {
             Image::default()
         };
@@ -641,9 +721,9 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     } else if reader.at_back_cover {
         // Lifting the closed back cover previews the last real PDF page.
         let peek = if reader.page_count > 0 {
-            state
-                .page_image(reader.page_count.saturating_sub(1))
-                .unwrap_or_default()
+            let last_page = reader.page_count.saturating_sub(1);
+            let rotation = state.page_rotation(last_page);
+            state.page_image(last_page, rotation).unwrap_or_default()
         } else {
             Image::default()
         };
@@ -986,6 +1066,51 @@ pub fn tick(ui: &MainWindow, state: &mut AppState) {
     }
 }
 
+/// Rotate every page currently visible in the session clockwise or
+/// counter-clockwise by 90° and return a user-facing status message.
+fn rotate_session_visible_pages(session: &mut ReaderSession, clockwise: bool) -> String {
+    let visible = session.state().visible_pages;
+    if visible.is_empty() {
+        return "Open the book to rotate a page.".to_string();
+    }
+    for &page in &visible {
+        session.dispatch(ReaderAction::RotatePage {
+            page_index: page,
+            clockwise,
+        });
+    }
+    let first_page = visible[0];
+    let rotation = session.page_rotation(first_page);
+    let direction = if clockwise {
+        "clockwise"
+    } else {
+        "counter-clockwise"
+    };
+    if visible.len() > 1 {
+        format!(
+            "Rotated {} pages {direction} ({rotation}° per page)",
+            visible.len()
+        )
+    } else {
+        format!("Rotated page {} {direction} ({rotation}°)", first_page + 1)
+    }
+}
+
+/// Rotate every currently visible page clockwise or counter-clockwise by 90°.
+/// Rotation is stored per page in the session so each page keeps its own
+/// orientation as the reader navigates.
+fn rotate_visible_pages(ui: &MainWindow, state: &mut AppState, clockwise: bool) {
+    if state.flip.is_some() {
+        return;
+    }
+    let Some(session) = state.session.as_mut() else {
+        return;
+    };
+    let message = rotate_session_visible_pages(session, clockwise);
+    state.status = message;
+    refresh(ui, state);
+}
+
 /// Connect Slint callbacks to app logic.
 pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
     let weak = ui.as_weak();
@@ -1068,6 +1193,30 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move || {
             if let Some(ui) = weak.upgrade() {
                 ui.set_zoom(1.0);
+            }
+        }
+    });
+
+    ui.on_rotate_left({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    rotate_visible_pages(&ui, &mut state, false);
+                }
+            }
+        }
+    });
+
+    ui.on_rotate_right({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    rotate_visible_pages(&ui, &mut state, true);
+                }
             }
         }
     });
@@ -1248,4 +1397,87 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
     ui.on_quit_app(|| {
         let _ = slint::quit_event_loop();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spread_session(page_count: u32) -> ReaderSession {
+        ReaderSession::new(
+            page_count,
+            Viewport {
+                width_px: 1200.0,
+                height_px: 800.0,
+            },
+        )
+    }
+
+    #[test]
+    fn rotating_visible_pages_updates_both_and_wraps() {
+        let mut session = spread_session(5);
+        session.dispatch(ReaderAction::NextPage);
+        assert_eq!(session.state().visible_pages, vec![0, 1]);
+
+        let clockwise = rotate_session_visible_pages(&mut session, true);
+        assert_eq!(clockwise, "Rotated 2 pages clockwise (90° per page)");
+        assert_eq!(session.state().visible_page_rotations, vec![90, 90]);
+
+        let counter = rotate_session_visible_pages(&mut session, false);
+        assert_eq!(counter, "Rotated 2 pages counter-clockwise (0° per page)");
+        assert_eq!(session.state().visible_page_rotations, vec![0, 0]);
+    }
+
+    #[test]
+    fn page_cache_keeps_rotation_variants_separate() {
+        let mut cache = PageCache::default();
+        cache.insert(3, 0, Image::default(), 16);
+        assert!(cache.get(3, 0).is_some());
+        assert!(cache.get(3, 90).is_none());
+
+        cache.insert(3, 90, Image::default(), 16);
+        assert!(cache.get(3, 0).is_some());
+        assert!(cache.get(3, 90).is_some());
+        assert_eq!(cache.bytes, 32);
+    }
+
+    #[test]
+    fn render_dimensions_follow_total_rotation() {
+        let portrait = PageInfo {
+            width_pt: 595.0,
+            height_pt: 842.0,
+            rotation: 0,
+        };
+        let normal = render_dimensions(&portrait, 0);
+        let rotated = render_dimensions(&portrait, 90);
+        assert!(normal.0 < normal.1);
+        assert_eq!(rotated, (normal.1, normal.0));
+
+        let intrinsically_rotated = PageInfo {
+            rotation: 90,
+            ..portrait
+        };
+        assert_eq!(render_dimensions(&intrinsically_rotated, 0), rotated);
+        assert_eq!(render_dimensions(&intrinsically_rotated, 90), normal);
+    }
+
+    #[test]
+    fn rotating_last_single_page_reports_one_page_and_ignores_cover() {
+        let mut session = spread_session(5);
+        for _ in 0..3 {
+            session.dispatch(ReaderAction::NextPage);
+        }
+        assert_eq!(session.state().visible_pages, vec![4]);
+
+        let message = rotate_session_visible_pages(&mut session, true);
+        assert_eq!(message, "Rotated page 5 clockwise (90°)");
+        assert_eq!(session.page_rotation(4), 90);
+        assert_eq!(session.page_rotation(0), 0);
+
+        session.dispatch(ReaderAction::NextPage);
+        assert!(session.state().at_back_cover);
+        let cover = rotate_session_visible_pages(&mut session, true);
+        assert_eq!(cover, "Open the book to rotate a page.");
+        assert_eq!(session.page_rotation(4), 90);
+    }
 }

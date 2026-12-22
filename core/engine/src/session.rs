@@ -25,6 +25,8 @@ pub struct ReaderSession {
     view_mode: ViewMode,
     zoom: ZoomMode,
     rotation: u16,
+    /// Extra clockwise rotation per page index (0, 90, 180, 270).
+    page_rotations: Vec<u16>,
     viewport: Viewport,
     spread_breakpoint_px: f32,
 }
@@ -37,6 +39,7 @@ impl ReaderSession {
             view_mode: ViewMode::SpreadAuto,
             zoom: ZoomMode::FitPage,
             rotation: 0,
+            page_rotations: vec![0; page_count as usize],
             viewport,
             spread_breakpoint_px: DEFAULT_SPREAD_BREAKPOINT_PX,
         }
@@ -65,10 +68,23 @@ impl ReaderSession {
         }
     }
 
+    /// Extra clockwise rotation in degrees for one page (0 when none or out of
+    /// range).
+    pub fn page_rotation(&self, page_index: PageIndex) -> u16 {
+        self.page_rotations
+            .get(page_index as usize)
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// Compute the observable state.
     pub fn state(&self) -> ReaderState {
         let spread = self.is_spread();
         let visible_pages = self.visible_pages();
+        let visible_page_rotations = visible_pages
+            .iter()
+            .map(|&page| self.page_rotation(page))
+            .collect();
         ReaderState {
             current_page: self.current_page(),
             page_count: self.page_count,
@@ -77,6 +93,7 @@ impl ReaderSession {
             at_front_cover: self.position == Position::FrontCover,
             at_back_cover: self.position == Position::BackCover,
             visible_pages,
+            visible_page_rotations,
             zoom: self.zoom,
             rotation: self.rotation,
             can_next: self.can_next(),
@@ -96,6 +113,15 @@ impl ReaderSession {
             }
             ReaderAction::SetZoom(zoom) => self.zoom = zoom,
             ReaderAction::SetRotation(rotation) => self.rotation = rotation % 360,
+            ReaderAction::RotatePage {
+                page_index,
+                clockwise,
+            } => {
+                if let Some(rotation) = self.page_rotations.get_mut(page_index as usize) {
+                    let delta = if clockwise { 90 } else { 270 };
+                    *rotation = (*rotation + delta) % 360;
+                }
+            }
             ReaderAction::SetViewport(viewport) => {
                 self.viewport = viewport;
                 self.clamp_position();
@@ -396,6 +422,46 @@ mod tests {
         let state = s.dispatch(ReaderAction::PrevPage);
         assert!(state.at_front_cover);
         assert!(!state.can_prev);
+    }
+
+    #[test]
+    fn rotating_pages_is_per_page_and_wraps() {
+        let mut s = session(4, 1200.0);
+        let state = s.dispatch(ReaderAction::RotatePage {
+            page_index: 1,
+            clockwise: true,
+        });
+        assert_eq!(state.visible_page_rotations, Vec::<u16>::new());
+        assert_eq!(s.page_rotation(1), 90);
+        assert_eq!(s.page_rotation(0), 0);
+        assert_eq!(s.page_rotation(2), 0);
+
+        let opened = s.dispatch(ReaderAction::NextPage);
+        assert_eq!(opened.visible_pages, vec![0, 1]);
+        assert_eq!(opened.visible_page_rotations, vec![0, 90]);
+
+        let left = s.dispatch(ReaderAction::RotatePage {
+            page_index: 0,
+            clockwise: false,
+        });
+        assert_eq!(left.visible_page_rotations, vec![270, 90]);
+        assert_eq!(s.page_rotation(0), 270);
+
+        s.dispatch(ReaderAction::RotatePage {
+            page_index: 0,
+            clockwise: true,
+        });
+        s.dispatch(ReaderAction::RotatePage {
+            page_index: 0,
+            clockwise: true,
+        });
+        assert_eq!(s.page_rotation(0), 90);
+        // Out-of-range pages are ignored.
+        s.dispatch(ReaderAction::RotatePage {
+            page_index: 99,
+            clockwise: true,
+        });
+        assert_eq!(s.page_rotation(99), 0);
     }
 
     #[test]

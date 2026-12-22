@@ -150,6 +150,96 @@ fn honors_intrinsic_page_rotation() {
 }
 
 #[test]
+fn applies_requested_rotation_to_unrotated_page() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let handle = engine
+        .open(&DocumentSource::Path(fixture_path()))
+        .expect("fixture opens");
+
+    // Demo page is portrait A4; rotating 90° clockwise makes it landscape.
+    let rendered = engine
+        .render_page(
+            handle,
+            &RenderRequest {
+                rotation: 90,
+                ..RenderRequest::new(0, 420, 300)
+            },
+        )
+        .expect("rotated page renders");
+    assert_eq!(rendered.width, 420);
+    assert_eq!(rendered.height, 300);
+
+    let pixel = |x: usize, y: usize| {
+        let idx = (y * rendered.width as usize + x) * 4;
+        (
+            rendered.pixels[idx],
+            rendered.pixels[idx + 1],
+            rendered.pixels[idx + 2],
+        )
+    };
+    // The red header band originally sits along the top edge; a 90° clockwise
+    // turn places it along the right edge.
+    let right_band = pixel(410, 80);
+    assert!(
+        right_band.0 > 150 && right_band.1 < 140 && right_band.2 < 120,
+        "expected red header band on the right edge, got {right_band:?}"
+    );
+    let paper = pixel(70, 80);
+    assert!(
+        paper.0 > 200 && paper.1 > 200 && paper.2 > 200,
+        "expected light paper beside the band, got {paper:?}"
+    );
+}
+
+#[test]
+fn applies_requested_rotation_on_top_of_intrinsic_rotation() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let rotated =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shared/fixtures/rotated.pdf");
+    let handle = engine
+        .open(&DocumentSource::Path(rotated))
+        .expect("rotated fixture opens");
+
+    // Intrinsic 90° plus another 90° gives a 180° portrait display.
+    let rendered = engine
+        .render_page(
+            handle,
+            &RenderRequest {
+                rotation: 90,
+                ..RenderRequest::new(0, 300, 420)
+            },
+        )
+        .expect("extra-rotated page renders");
+    assert_eq!(rendered.width, 300);
+    assert_eq!(rendered.height, 420);
+
+    let pixel = |x: usize, y: usize| {
+        let idx = (y * rendered.width as usize + x) * 4;
+        (
+            rendered.pixels[idx],
+            rendered.pixels[idx + 1],
+            rendered.pixels[idx + 2],
+        )
+    };
+    // The page's red marker starts top-left after intrinsic rotation; a further
+    // 90° clockwise turn moves it to the top-right.
+    let top_right = pixel(290, 10);
+    assert!(
+        top_right.0 > 180 && top_right.1 < 80 && top_right.2 < 80,
+        "expected red marker at top-right, got {top_right:?}"
+    );
+    let top_left = pixel(10, 10);
+    assert!(
+        top_left.0 > 180 && top_left.1 > 180 && top_left.2 > 180,
+        "expected light paper at top-left, got {top_left:?}"
+    );
+}
+
+#[test]
 fn rejects_invalid_bytes_and_out_of_range_pages() {
     let Some(mut engine) = engine_or_skip() else {
         return;

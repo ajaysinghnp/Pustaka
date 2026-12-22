@@ -229,3 +229,55 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - New commands must be added consistently to menus, toolbar, and shortcuts.
   - Toolbar width scales with a compact breakpoint; further controls may need overflow/secondary menus.
+
+## D-013 — Default left vertical toolbar dock
+
+- **Status:** accepted
+- **Date:** 2026-12-21
+- **Context:** The toolbar defaulted to a top horizontal bar, which costs vertical reading space and shrinks the default book scale. Left and right vertical docks both leave the same stage width, so they preserve more height for the spread.
+- **Decision:** Default `toolbar-position` to the left vertical dock (`1`). Keep top/right/bottom/floating placements in the picker, and size the floating toolbar (`716px` compact / `744px` normal) to fit the added rotation controls.
+- **Why:**
+  - A vertical dock uses the window's extra horizontal room instead of taking height away from the book.
+  - Left matches conventional reader/sidebar placement and leaves the right edge clear for the search drawer.
+- **Alternatives considered:**
+  - **Right vertical default** — same stage size, but competes with the right-side search drawer and feels less standard for a library/reader rail.
+  - **Top horizontal default** — familiar, but reduces default book scale.
+- **Consequences:**
+  - The vertical toolbar must fit its grouped controls at the minimum window height; new tools should be added to existing groups or the dock layout revisited.
+
+## D-014 — Per-page rotation and paper-white leftover page
+
+- **Status:** accepted
+- **Date:** 2026-12-21
+- **Context:** Readers need to fix individual sideways/upside-down PDF pages without rotating the whole document. Spread mode also places an odd final page beside a synthetic blank half; that half previously exposed the stage's dark background instead of looking like paper.
+- **Decision:** Store extra clockwise rotation per page in the portable session.
+  - Extend the contract with `ReaderAction::RotatePage { page_index, clockwise }`, `ReaderState::visible_page_rotations` (aligned with `visible_pages`), `PageInfo::aspect_ratio_with_extra_rotation`, and `NormalizedRect::rotated_clockwise`.
+  - The desktop shell applies rotate left/right to every currently visible page (both pages in a spread), renders through `RenderRequest.rotation`, keys the page cache by `(page_index, rotation)`, and computes per-side spread aspects (`book-aspect` + `right-book-aspect`). Search highlight rectangles are rotated with the page.
+  - PDFium uses a fixed-size render config with combined rotation so output dimensions match the requested rotated display aspect.
+  - Toolbar buttons, **View** menu entries, and `Ctrl/Cmd+[` / `Ctrl/Cmd+]` expose rotation; rotation is disabled while flipping or on synthetic covers.
+  - The page-content background is paper white so an unmatched final spread half reads as a blank paper page matching the adjacent PDF page.
+- **Why:**
+  - Rotation is document state, not shell chrome, so mobile/web shells can reuse the same action and state.
+  - Rotating each visible page keeps a spread's pages uniformly shaped for the common case while still allowing mixed orientations to lay out with independent left/right widths.
+  - Paper white matches typical PDF page backgrounds and avoids a dark rectangle at the end of odd-page books.
+- **Alternatives considered:**
+  - **Global view rotation only** — rejected; does not fix a single sideways scanned page.
+  - **Render without caching rotation in the key** — rejected; stale unrotated images would be served after rotation.
+- **Consequences:**
+  - Search highlight coordinates must be transformed by each page's extra rotation; new overlays must do the same.
+  - The cache can hold up to four rotated variants per page within its existing count/byte limits.
+
+## D-015 — Hold-Space hand panning while zoomed
+
+- **Status:** accepted
+- **Date:** 2026-12-21
+- **Context:** Zooming in crops the book behind the stage; the reader had no way to reach off-screen areas with the mouse. Space already meant "next page" when not zoomed.
+- **Decision:** When zoomed (`zoom > 1.0`) on an open document, pressing and holding Space switches the stage to a grab hand; dragging pans the book, with the grabbing cursor while dragging. Releasing Space returns to normal input and resets the cursor. The pan offset is clamped to the scaled book bounds and resets on zoom or page change. While not zoomed, Space keeps its existing next-page behavior (without key-repeat double turns).
+  - A stage-level `TouchArea` is enabled only in pan mode, so page-edge/corner turn zones and normal clicks are unaffected otherwise.
+  - The offset is presented as `pan-x`/`pan-y` applied to the book position in the Slint shell; it is view chrome, not core session state.
+- **Why:**
+  - Holding Space is the standard desktop hand-tool gesture and avoids conflicting with existing Space page turns when fit-to-page.
+  - Keeping panning in the shell avoids polluting the portable session contract with pixel offsets that differ per viewport.
+- **Consequences:**
+  - While zoomed, Space no longer turns to the next page; users navigate with arrows/PageDown/buttons or zoom back to fit.
+  - Keyboard focus must remain on the root focus scope for Space press/release to be observed; modal/dialog states suppress pan mode, and losing focus cancels it so the hand cursor cannot stick.

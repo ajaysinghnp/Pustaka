@@ -29,8 +29,9 @@ with PDFium). Documents open on a synthetic hardcover built from metadata
 (title, author, page count); all PDF pages, including the first and last, are
 inside the book. The desktop shell also includes document-wide text search with
 highlighted matches and snippets (`Ctrl/Cmd+F`), a grouped icon-only dockable
-toolbar with hover tooltips, an About/shortcuts dialog, and `↑`/`↓` zoom
-shortcuts.
+toolbar (defaulting to a left vertical dock) with hover tooltips, per-page
+rotate left/right tools, hold-Space drag panning while zoomed, an
+About/shortcuts dialog, and `↑`/`↓` zoom shortcuts.
 
 `libpdfium` is loaded dynamically at runtime. The app checks `PDFIUM_LIB_PATH`,
 then the executable directory, then the development `shared/vendor/pdfium/` folder.

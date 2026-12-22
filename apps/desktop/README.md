@@ -72,9 +72,9 @@ feature in `pdfium-render = "=0.9.7"`.
   sound, search), **Go** (first/previous/next/last page), and **Help**
   (Keyboard Shortcuts, About Pustaka).
 - Navigation: next, previous, go-to-page input, Home/End, Left/Right arrows,
-  PageUp/PageDown, Space, Up/Down arrows zoom in/out, `+`/`-`/`0` zoom/reset,
-  `F`/`F11` fullscreen, `M` sound toggle, `Esc` closes About/search/dock menu or
-  exits fullscreen.
+  PageUp/PageDown, Space (next page when fit; hold-Space pans when zoomed),
+  Up/Down arrows zoom in/out, `+`/`-`/`0` zoom/reset, `F`/`F11` fullscreen,
+  `M` sound toggle, `Esc` closes About/search/dock menu or exits fullscreen.
 - Document-wide text search (`Ctrl/Cmd+F`, toolbar **Find**, or **Edit >
   Find in Document**): search drawer with live query, match-case and whole-word
   toggles, match count summary, previous/next (`F3` / `Shift+F3`), clickable
@@ -82,9 +82,21 @@ feature in `pdfium-render = "=0.9.7"`.
   overlays on visible pages (active match stronger; hidden during flips and
   synthetic covers). `Esc` closes search.
 - Modern grouped icon toolbar (primary actions, page navigation, zoom, and
-  view/window pills) with hover tooltips showing each action and its shortcut.
-  Compact mode fits narrower windows; dockable at top, left, right, bottom, or
-  floating (via the Dock picker).
+  view/window pills including rotate left/right) with hover tooltips showing
+  each action and its shortcut. Compact mode fits narrower windows; dockable at
+  top, left, right, bottom, or floating (via the Dock picker), with the left
+  vertical dock as the default to maximize book scale.
+- Per-page rotation: rotate the visible page left/right by 90° (`Ctrl/Cmd+[` /
+  `Ctrl/Cmd+]`, toolbar buttons, or **View** menu). In a spread both visible
+  pages rotate together; rotation is remembered per page, rendered through
+  PDFium, cached by page+rotation, and rotated search highlights follow the
+  page. Left/right pages may keep independent aspect ratios.
+- Hold-Space hand panning while zoomed: pressing and holding Space switches the
+  stage cursor to a grab hand; drag to pan the enlarged book within clamped
+  bounds (grabbing cursor while dragging). Release Space to return to normal
+  input; at fit scale Space still turns to the next page.
+- The unmatched half of an odd final spread renders as blank paper white,
+  matching PDF pages instead of exposing the dark stage background.
 - About / shortcuts dialog accessible from the toolbar, welcome page, and
   **Help > About Pustaka**, showing version, license, repository, credits, and
   keyboard shortcuts.
@@ -93,8 +105,9 @@ feature in `pdfium-render = "=0.9.7"`.
   thread when a flip starts, chosen at random without immediate repeats.
   Toggle it with the **Sound/Muted** toolbar button or `M`; the preference is
   saved in the app data directory. Missing audio devices are handled silently.
-- Per-page bitmap cache (LRU, bounded by page count and byte budget) so page
-  turns and resizes do not re-render pages or re-copy buffers.
+- Per-page bitmap cache keyed by page and rotation (LRU, bounded by page count
+  and byte budget) so page turns, resizes, and rotation toggles reuse renders
+  where possible.
 
 ## Layout
 

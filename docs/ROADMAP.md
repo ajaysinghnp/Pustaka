@@ -43,7 +43,14 @@
   dog-ears and outer side-edge peel previews + click; resting hardcovers swing
   the whole rigid board plane around the spine; drag pending).
 - [x] Dockable toolbar (top/left/right/bottom/floating picker) with grouped
-  modern controls and responsive compact mode.
+  modern controls and responsive compact mode; default dock is the left
+  vertical rail to maximize book scale.
+- [x] Per-page rotate left/right tools (toolbar, View menu, `Ctrl/Cmd+[` / `]`)
+  with per-page rotation state, rotation-aware rendering/cache, per-side spread
+  aspects, and rotated search highlights.
+- [x] Hold-Space hand panning while zoomed (grab/grabbing cursor, clamped drag
+  offset, Space still turns pages when fit-to-page).
+- [x] Paper-white blank leftover page on odd final spreads.
 - [x] About/shortcuts dialog with version, license, repository, credits, and
   keyboard reference.
 - [x] Up/Down arrow zoom shortcuts (Left/Right/PageUp/PageDown/Space keep page
@@ -65,7 +72,7 @@
 ## Phase 1.x — Desktop enhancements
 - [x] Text search (document-wide search drawer, match case/whole word, counts, result snippets, page-jump navigation, and normalized highlight overlays).
 - [ ] Print.
-- [ ] Rotate view.
+- [x] Rotate view (per-page rotate left/right; document-wide view rotation remains a core action).
 - [ ] Dark/light theme.
 - [ ] Text selection/copy (if engine supports cleanly).
 - [ ] Accessibility pass.

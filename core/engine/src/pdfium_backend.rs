@@ -333,10 +333,19 @@ impl PdfBackend for PdfiumBackend {
         let target_width = request.target_width.max(1) as i32;
         let target_height = request.target_height.max(1) as i32;
 
-        let config = PdfRenderConfig::new()
-            .set_target_width(target_width)
-            .set_target_height(target_height)
-            .rotate(rotation, true);
+        let config = if request.rotation % 360 == 0 {
+            PdfRenderConfig::new()
+                .set_target_width(target_width)
+                .set_target_height(target_height)
+        } else {
+            // The auto-scaling path swaps source dimensions when rotation
+            // constraints are enabled, which mis-sizes the output bitmap.
+            // The caller already supplied target dimensions for the rotated
+            // display aspect, so render directly to that fixed size.
+            PdfRenderConfig::new()
+                .set_fixed_size(target_width, target_height)
+                .rotate(rotation, false)
+        };
 
         let bitmap = page.render_with_config(&config).map_err(map_render_error)?;
         let width = bitmap.width().max(1) as u32;

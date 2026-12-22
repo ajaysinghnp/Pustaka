@@ -31,7 +31,7 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
 - Reopen last document/page.
 - Text search with result highlights/navigation (desktop implemented).
 - Print.
-- Rotate view.
+- Rotate view (per-page left/right rotation implemented).
 - Dark/light UI theme.
 - Smooth inertial feel / polished flip shadow/curl.
 
@@ -83,9 +83,21 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   and **Help** (Keyboard Shortcuts, About Pustaka), complementing toolbar,
   keyboard, and page-area controls.
 - The toolbar is organized into compact grouped pills of icon-only controls
-  (primary actions, page navigation, zoom, and view/window controls) with hover
-  tooltips naming each action and shortcut. It adapts at narrower widths and
-  keeps all top/left/right/bottom/floating dock positions.
+  (primary actions, page navigation, zoom, and view/window controls including
+  rotate left/right) with hover tooltips naming each action and shortcut. It
+  adapts at narrower widths and keeps all top/left/right/bottom/floating dock
+  positions; the default is the left vertical dock, which preserves vertical
+  space for a larger book scale and keeps the right edge clear for search.
+- Per-page rotation: rotate left/right applies ±90° to the currently visible
+  page (both pages in a spread), stored per page so each page keeps its own
+  orientation while navigating. Toolbar buttons, **View** menu entries, and
+  `Ctrl/Cmd+[` / `Ctrl/Cmd+]` are available; search highlights rotate with
+  their page. An odd final spread page leaves a paper-white blank half matching
+  PDF paper rather than a dark background.
+- Zoom panning: when zoomed in, holding Space changes the stage cursor to a
+  grab hand; dragging pans the book within its scaled bounds (grabbing cursor
+  while dragging). Releasing Space restores the normal cursor. When not zoomed,
+  Space keeps its next-page shortcut.
 - Document search opens a right-side drawer (`Ctrl/Cmd+F`, toolbar **Find**, or
   **Edit > Find in Document**) with a query field, match-case/whole-word
   options, match count, previous/next navigation (`F3`/`Shift+F3`), and

@@ -54,8 +54,9 @@ Owns:
 - Page count, page dimensions, outline/TOC, text extraction/search.
 - Rendering pages to a platform-neutral output (e.g., RGBA bitmap buffer + dimensions/scale).
 - Page cache and prefetch hints.
-- Document session state (current page, zoom, view mode) as pure state (no UI).
-  The session owns hardcover pagination with synthetic front/back covers:
+- Document session state (current page, zoom, view mode, per-page rotation) as
+  pure state (no UI). The session owns hardcover pagination with synthetic
+  front/back covers:
   `FrontCover -> interior spreads (0-1, 2-3, ...) -> BackCover`, or single-page
   `FrontCover -> 0 -> 1 -> ... -> BackCover`. Covers own no PDF page and expose
   no visible pages; every PDF page, including the first and last, is interior
@@ -81,6 +82,9 @@ Owns:
 - Menu bar declarations and shell shortcuts wired to core/session commands.
 - Input mapping (keyboard/mouse/touch) to core commands.
 - Page-flip presentation/animation using rendered page images from core.
+- Zoom panning (hold-Space hand tool) and per-page rotation presentation,
+  including rotated search-highlight overlays and paper-white blank spread
+  halves.
 - Triggering UI cues (such as the page-turn sound) when an animation starts.
 - Document search presentation (search drawer, result list, page jumps, and
   normalized highlight overlays) consumed from the core search contract.
@@ -110,6 +114,7 @@ Navigation/View state
 - next_page/prev_page
 - set_view_mode(single|spread_auto|spread_double)
 - set_zoom(mode/value)
+- rotate_page(page_index, clockwise)
 
 Search (Phase 1.x)
 - search(handle, query, options) -> SearchMatch[]

@@ -1172,8 +1172,11 @@ export component MainWindow inherits Window {
     in-out property <bool> back-opening: false;
     in-out property <bool> back-closing: false;
     in-out property <float> zoom: 1.0;
-    // Single-page aspect ratio; spread geometry is derived from this.
+    // Single-page aspect ratio for the left/current page; spread geometry is
+    // derived from this and right-book-aspect.
     in-out property <float> book-aspect: 0.7071;
+    // Aspect ratio of the right page in a spread (blank page uses left aspect).
+    in-out property <float> right-book-aspect: 0.7071;
     in-out property <string> page-label: "— / —";
     in-out property <string> doc-title: "Pustaka";
     in-out property <string> doc-author: "";
@@ -1207,9 +1210,44 @@ export component MainWindow inherits Window {
     in-out property <string> app-license: "MIT OR Apache-2.0";
     in-out property <string> app-repository: "github.com/ajaysinghnp/Pustaka";
 
-    // 0 = top, 1 = left, 2 = right, 3 = bottom, 4 = floating
-    in-out property <int> toolbar-position: 0;
+    // 0 = top, 1 = left, 2 = right, 3 = bottom, 4 = floating.
+    // Default to the left vertical dock: it frees vertical space for a larger
+    // book scale and keeps the right edge clear for the search drawer.
+    in-out property <int> toolbar-position: 1;
     in-out property <bool> show-dock-menu: false;
+
+    // Zoom panning: hold Space to grab and drag the zoomed book.
+    property <bool> space-held: false;
+    property <bool> pan-dragging: false;
+    property <length> pan-x: 0px;
+    property <length> pan-y: 0px;
+    property <length> drag-start-pan-x: 0px;
+    property <length> drag-start-pan-y: 0px;
+    property <bool> pan-mode-active: self.space-held && root.zoom > 1.0 && !root.welcome
+        && !root.flipping && !root.show-about && !root.show-dock-menu
+        && (self.max-pan-x > 0.5px || self.max-pan-y > 0.5px);
+    property <length> max-pan-x: max(0px, (book.width - stage-area.width) / 2);
+    property <length> max-pan-y: max(0px, (book.height - (stage-area.height - stage-area.bottom-reserve)) / 2);
+    property <length> pan-offset-x: max(-self.max-pan-x, min(self.max-pan-x, root.pan-x));
+    property <length> pan-offset-y: max(-self.max-pan-y, min(self.max-pan-y, root.pan-y));
+
+    changed zoom => {
+        root.pan-x = 0px;
+        root.pan-y = 0px;
+        root.pan-dragging = false;
+    }
+
+    changed page-label => {
+        root.pan-x = 0px;
+        root.pan-y = 0px;
+        root.pan-dragging = false;
+    }
+
+    changed pan-mode-active => {
+        if (!self.pan-mode-active) {
+            root.pan-dragging = false;
+        }
+    }
 
     callback open-clicked();
     callback open-recent(int);
@@ -1220,6 +1258,8 @@ export component MainWindow inherits Window {
     callback zoom-in();
     callback zoom-out();
     callback zoom-reset();
+    callback rotate-left();
+    callback rotate-right();
     callback toggle-fullscreen();
     callback toggle-sound();
     callback escape-pressed();
@@ -1298,6 +1338,17 @@ export component MainWindow inherits Window {
             }
             MenuSeparator { }
             MenuItem {
+                title: "Rotate Page Left";
+                enabled: !root.welcome && !root.flipping && !root.at-cover && !root.at-back-cover;
+                activated => { root.rotate-left(); }
+            }
+            MenuItem {
+                title: "Rotate Page Right";
+                enabled: !root.welcome && !root.flipping && !root.at-cover && !root.at-back-cover;
+                activated => { root.rotate-right(); }
+            }
+            MenuSeparator { }
+            MenuItem {
                 title: root.is-fullscreen ? "Exit Fullscreen" : "Enter Fullscreen";
                 activated => { root.toggle-fullscreen(); }
             }
@@ -1356,6 +1407,14 @@ export component MainWindow inherits Window {
     keys := FocusScope {
         width: 0px;
         height: 0px;
+        // Releasing Space outside the reader (e.g. after opening search or a
+        // dialog) must not leave the pan hand stuck on.
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.space-held = false;
+                root.pan-dragging = false;
+            }
+        }
         key-pressed(event) => {
             if (event.text == Key.Escape) {
                 if (root.show-about) {
@@ -1375,6 +1434,14 @@ export component MainWindow inherits Window {
             }
             if ((event.text == "f" || event.text == "F") && event.modifiers.control) {
                 root.search-open-requested();
+                return accept;
+            }
+            if (event.text == "[" && event.modifiers.control) {
+                root.rotate-left();
+                return accept;
+            }
+            if (event.text == "]" && event.modifiers.control) {
+                root.rotate-right();
                 return accept;
             }
             if ((event.text == "g" || event.text == "G") && event.modifiers.control) {
@@ -1397,7 +1464,17 @@ export component MainWindow inherits Window {
                 }
                 return accept;
             }
-            if (event.text == Key.RightArrow || event.text == Key.PageDown || event.text == Key.Space) {
+            if (event.text == Key.Space) {
+                if (root.zoom > 1.0 && !root.welcome) {
+                    root.space-held = true;
+                    return accept;
+                }
+                if (!event.repeat) {
+                    root.next-clicked();
+                }
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == Key.PageDown) {
                 root.next-clicked();
                 return accept;
             }
@@ -1443,6 +1520,14 @@ export component MainWindow inherits Window {
             }
             reject
         }
+        key-released(event) => {
+            if (event.text == Key.Space) {
+                root.space-held = false;
+                root.pan-dragging = false;
+                return accept;
+            }
+            reject
+        }
     }
 
     property <bool> toolbar-vertical: root.toolbar-position == 1 || root.toolbar-position == 2;
@@ -1460,10 +1545,12 @@ export component MainWindow inherits Window {
     // Closed synthetic hardcovers render in both spread and single layouts.
     property <bool> closed-single: (root.at-cover || root.at-back-cover) && !root.flipping;
     property <bool> open-spread: root.spread && !root.closed-single && !root.single-transition && !root.single-turn;
-    property <float> geometry-factor: root.opening-single
-        ? 1.0 + root.flip-progress
-        : (root.closing-single ? 2.0 - root.flip-progress : (root.open-spread ? 2.0 : 1.0));
-    property <float> display-aspect: root.book-aspect * root.geometry-factor;
+    property <float> spread-aspect: root.book-aspect + root.right-book-aspect;
+    property <float> display-aspect: root.opening-single
+        ? root.book-aspect + root.flip-progress * (root.spread-aspect - root.book-aspect)
+        : (root.closing-single
+            ? root.spread-aspect - root.flip-progress * (root.spread-aspect - root.book-aspect)
+            : (root.open-spread ? root.spread-aspect : root.book-aspect));
     property <bool> spine-on-right: root.back-opening
         || root.back-closing
         || (!root.flipping && root.at-back-cover)
@@ -1500,18 +1587,18 @@ export component MainWindow inherits Window {
                 }
 
                 book := Rectangle {
-                    property <float> layout-factor: root.spread ? 2.0 : 1.0;
+                    property <float> layout-aspect: root.spread ? root.spread-aspect : root.book-aspect;
                     property <length> unit-height: max(
                         0px,
                         min(
                             stage-area.height - stage-area.bottom-reserve - 84px,
-                            (stage-area.width - 120px) / (root.book-aspect * self.layout-factor)
+                            (stage-area.width - 120px) / max(0.05, self.layout-aspect)
                         )
                     ) * root.zoom;
-                    width: self.unit-height * root.book-aspect * root.geometry-factor;
+                    width: self.unit-height * root.display-aspect;
                     height: self.unit-height;
-                    x: (stage-area.width - self.width) / 2;
-                    y: (stage-area.height - stage-area.bottom-reserve - self.height) / 2;
+                    x: (stage-area.width - self.width) / 2 + root.pan-offset-x;
+                    y: (stage-area.height - stage-area.bottom-reserve - self.height) / 2 + root.pan-offset-y;
                     background: transparent;
 
                     // -------------------------------------------------------
@@ -1599,6 +1686,7 @@ export component MainWindow inherits Window {
                         property <float> lift: Math.sin(self.flip-angle);
                         property <float> turn: Math.abs(self.turn-cos);
                         property <length> unit-width: page.height * root.book-aspect;
+                        property <length> right-width: page.height * root.right-book-aspect;
                         property <length> spine-x: root.spread
                             ? (root.cover-opening
                                 ? root.flip-progress * page.unit-width
@@ -1723,7 +1811,9 @@ export component MainWindow inherits Window {
                             width: 100%;
                             height: 100%;
                             clip: true;
-                            background: #0c0d10;
+                            // Paper white so a blank leftover page (e.g. the
+                            // right half of an odd final spread) matches PDF paper.
+                            background: #ffffff;
 
                             // Endpaper / inside-cover backdrop used by cover
                             // opening and closing transitions.
@@ -1774,7 +1864,7 @@ export component MainWindow inherits Window {
                             if root.spread && (root.open-spread || root.cover-opening || root.cover-closing) : Image {
                                 x: page.spine-x;
                                 y: 0px;
-                                width: page.unit-width;
+                                width: page.right-width;
                                 height: 100%;
                                 source: root.cover-opening
                                     ? root.right-page
@@ -2314,9 +2404,9 @@ export component MainWindow inherits Window {
                                     background: transparent;
 
                                     for h[i] in root.right-highlights : Rectangle {
-                                        x: page.spine-x + page.unit-width * h.x;
+                                        x: page.spine-x + page.right-width * h.x;
                                         y: page.height * h.y;
-                                        width: max(2px, page.unit-width * h.w);
+                                        width: max(2px, page.right-width * h.w);
                                         height: max(2px, page.height * h.h);
                                         border-radius: 2px;
                                         background: h.active ? #ffd24f88 : #ffe07a42;
@@ -2355,8 +2445,8 @@ export component MainWindow inherits Window {
                             y: page.corner-reach-height * 0.72;
                             width: page.edge-reach + 26px;
                             height: page.height - page.corner-reach-height * 1.44;
-                            enabled: root.can-next && !root.flipping;
-                            mouse-cursor: root.can-next && !root.flipping ? pointer : default;
+                            enabled: root.can-next && !root.flipping && !root.pan-mode-active;
+                            mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
                         }
 
@@ -2365,8 +2455,8 @@ export component MainWindow inherits Window {
                             y: page.corner-reach-height * 0.72;
                             width: page.edge-reach + 26px;
                             height: page.height - page.corner-reach-height * 1.44;
-                            enabled: root.can-prev && !root.flipping;
-                            mouse-cursor: root.can-prev && !root.flipping ? pointer : default;
+                            enabled: root.can-prev && !root.flipping && !root.pan-mode-active;
+                            mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
                         }
 
@@ -2375,8 +2465,8 @@ export component MainWindow inherits Window {
                             y: -18px;
                             width: page.corner-reach + 26px;
                             height: page.corner-reach-height + 18px;
-                            enabled: root.can-next && !root.flipping;
-                            mouse-cursor: root.can-next && !root.flipping ? pointer : default;
+                            enabled: root.can-next && !root.flipping && !root.pan-mode-active;
+                            mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
                         }
 
@@ -2385,8 +2475,8 @@ export component MainWindow inherits Window {
                             y: page.height - page.corner-reach-height;
                             width: page.corner-reach + 26px;
                             height: page.corner-reach-height + 18px;
-                            enabled: root.can-next && !root.flipping;
-                            mouse-cursor: root.can-next && !root.flipping ? pointer : default;
+                            enabled: root.can-next && !root.flipping && !root.pan-mode-active;
+                            mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
                         }
 
@@ -2395,8 +2485,8 @@ export component MainWindow inherits Window {
                             y: -18px;
                             width: page.corner-reach + 26px;
                             height: page.corner-reach-height + 18px;
-                            enabled: root.can-prev && !root.flipping;
-                            mouse-cursor: root.can-prev && !root.flipping ? pointer : default;
+                            enabled: root.can-prev && !root.flipping && !root.pan-mode-active;
+                            mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
                         }
 
@@ -2405,8 +2495,8 @@ export component MainWindow inherits Window {
                             y: page.height - page.corner-reach-height;
                             width: page.corner-reach + 26px;
                             height: page.corner-reach-height + 18px;
-                            enabled: root.can-prev && !root.flipping;
-                            mouse-cursor: root.can-prev && !root.flipping ? pointer : default;
+                            enabled: root.can-prev && !root.flipping && !root.pan-mode-active;
+                            mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
                         }
                     }
@@ -2445,6 +2535,36 @@ export component MainWindow inherits Window {
                         background: #8d8577;
                     }
                 }
+
+                // Hold-Space hand tool: covers the stage only while panning is
+                // available so normal clicks and edge zones are unaffected.
+                pan-surface := TouchArea {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    enabled: root.pan-mode-active;
+                    mouse-cursor: root.pan-dragging ? grabbing : grab;
+                    pointer-event(event) => {
+                        if (event.button == PointerEventButton.left) {
+                            if (event.kind == PointerEventKind.down) {
+                                root.drag-start-pan-x = root.pan-offset-x;
+                                root.drag-start-pan-y = root.pan-offset-y;
+                                root.pan-dragging = true;
+                            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                root.pan-dragging = false;
+                            }
+                        }
+                    }
+                    moved => {
+                        if (root.pan-dragging) {
+                            root.pan-x = max(-root.max-pan-x, min(root.max-pan-x,
+                                root.drag-start-pan-x + (self.mouse-x - self.pressed-x)));
+                            root.pan-y = max(-root.max-pan-y, min(root.max-pan-y,
+                                root.drag-start-pan-y + (self.mouse-y - self.pressed-y)));
+                        }
+                    }
+                }
             }
 
             // ---------------------------------------------------------------
@@ -2465,7 +2585,7 @@ export component MainWindow inherits Window {
                 width: self.vertical
                     ? 92px
                     : (self.floating
-                        ? min(parent.width - 32px, self.compact ? 648px : 704px)
+                        ? min(parent.width - 32px, self.compact ? 716px : 744px)
                         : parent.width);
                 height: self.vertical ? parent.height : (self.floating ? 50px : 54px);
                 border-radius: self.floating ? 12px : 0px;
@@ -2623,6 +2743,22 @@ export component MainWindow inherits Window {
                     // View and window controls.
                     ToolGroup {
                         vertical: toolbar.vertical;
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M1 4 L1 10 L7 10 M3.51 15 A9 9 0 1 0 5.64 5.64 L1 10";
+                            tip: "Rotate page left (Ctrl/⌘+[)";
+                            enabled: !root.welcome && !root.flipping && !root.at-cover && !root.at-back-cover;
+                            clicked => { root.rotate-left(); }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M23 4 L23 10 L17 10 M20.49 15 A9 9 0 1 1 18.36 5.64 L23 10";
+                            tip: "Rotate page right (Ctrl/⌘+])";
+                            enabled: !root.welcome && !root.flipping && !root.at-cover && !root.at-back-cover;
+                            clicked => { root.rotate-right(); }
+                        }
 
                         IconButton {
                             vertical: toolbar.vertical;
@@ -3147,7 +3283,7 @@ export component MainWindow inherits Window {
 
                 Rectangle {
                     width: min(600px, parent.width - 48px);
-                    height: min(458px, parent.height - 32px);
+                    height: min(486px, parent.height - 32px);
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     border-radius: 16px;
@@ -3309,6 +3445,8 @@ export component MainWindow inherits Window {
                                 ShortcutRow { keys: "← / PageUp"; action: "Previous page"; }
                                 ShortcutRow { keys: "→ / PageDown"; action: "Next page"; }
                                 ShortcutRow { keys: "↑ / ↓"; action: "Zoom in / out"; }
+                                ShortcutRow { keys: "Ctrl/⌘ [ / ]"; action: "Rotate page left / right"; }
+                                ShortcutRow { keys: "Space"; action: "Next page (hold+drag pans when zoomed)"; }
                             }
 
                             VerticalLayout {
@@ -3321,6 +3459,7 @@ export component MainWindow inherits Window {
                                 ShortcutRow { keys: "Home / End"; action: "First / last page"; }
                                 ShortcutRow { keys: "Esc"; action: "Close search or dialog"; }
                                 ShortcutRow { keys: "Ctrl/⌘ Q"; action: "Quit Pustaka"; }
+                                Rectangle { height: 1px; background: transparent; }
                             }
                         }
                     }

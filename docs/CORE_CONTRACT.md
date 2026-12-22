@@ -32,7 +32,9 @@ The core owns PDF/document logic and reader state. It does not own OS UI.
 - `get_page_info(handle, page_index) -> PageInfo` (`width`, `height`, rotation)
   - `width`/`height` are unrotated PDF points; `rotation` is the intrinsic page
     rotation (0/90/180/270). Displayed aspect ratio applies `rotation` (see
-    `PageInfo::aspect_ratio` in `core/contracts`).
+    `PageInfo::aspect_ratio` in `core/contracts`). Use
+    `PageInfo::aspect_ratio_with_extra_rotation(degrees)` when shell-side
+    per-page rotation is also applied.
 - `get_outline(handle) -> OutlineItem[]`
 - `get_page_label(handle, page_index) -> string?` (if PDF has labels)
 
@@ -66,7 +68,9 @@ Actions (initial):
 - `NextPage`, `PrevPage`, `GoToPage(index)`
 - `SetViewMode(Single|SpreadAuto|SpreadDouble)`
 - `SetZoom(Percent|FitWidth|FitPage|ActualSize)`
-- `SetRotation`
+- `SetRotation` (document-level view rotation)
+- `RotatePage { page_index, clockwise }` (rotates one page by ±90° and stores
+  the extra clockwise rotation per page)
 - `ToggleFullscreen` (shell-owned but state may be tracked)
 
 `ReaderState`:
@@ -76,8 +80,10 @@ Actions (initial):
 - `spread` (whether the current layout shows two pages)
 - `at_front_cover` / `at_back_cover` (synthetic covers; no PDF page is visible)
 - `visible_pages[]` (current visible interior pages; empty while on a cover)
+- `visible_page_rotations[]` (extra clockwise degrees per visible page, aligned
+  with `visible_pages`; empty while on a cover)
 - `zoom`
-- `rotation`
+- `rotation` (document-level view rotation)
 - `can_next/can_prev`
 
 ### 5. Search (Phase 1.x — desktop implementation)
@@ -90,7 +96,8 @@ Actions (initial):
 - `NormalizedRect`: `x`, `y`, `width`, `height` in `[0, 1]` top-left
   coordinates after applying the page's intrinsic rotation (same orientation as
   the rendered display page), so shells can overlay highlights without knowing
-  PDF coordinate spaces.
+  PDF coordinate spaces. Shells that apply extra per-page rotation transform
+  rects with `NormalizedRect::rotated_clockwise(degrees)`.
 - Empty or whitespace-only queries return an empty list. Real engine failures
   surface as `PustakaError::SearchFailed`. The in-memory demo backend validates
   the document handle and returns no matches.

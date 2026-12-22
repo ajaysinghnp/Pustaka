@@ -59,9 +59,16 @@ pub struct PageInfo {
 }
 
 impl PageInfo {
-    /// Width / height after applying page rotation.
+    /// Width / height after applying the intrinsic page rotation.
     pub fn aspect_ratio(&self) -> f32 {
-        let (w, h) = match self.rotation % 360 {
+        self.aspect_ratio_with_extra_rotation(0)
+    }
+
+    /// Width / height after applying the intrinsic rotation plus a
+    /// caller-requested clockwise rotation in degrees.
+    pub fn aspect_ratio_with_extra_rotation(&self, extra_rotation: u16) -> f32 {
+        let total_rotation = (self.rotation as u32 + extra_rotation as u32) % 360;
+        let (w, h) = match total_rotation {
             90 | 270 => (self.height_pt, self.width_pt),
             _ => (self.width_pt, self.height_pt),
         };
@@ -112,6 +119,35 @@ pub struct NormalizedRect {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+}
+
+impl NormalizedRect {
+    /// Rotate this rectangle clockwise by a multiple of 90 degrees within the
+    /// displayed page box, returning coordinates in the same normalized space
+    /// for the rotated page.
+    pub fn rotated_clockwise(self, degrees: u16) -> Self {
+        match degrees % 360 {
+            90 => Self {
+                x: 1.0 - self.y - self.height,
+                y: self.x,
+                width: self.height,
+                height: self.width,
+            },
+            180 => Self {
+                x: 1.0 - self.x - self.width,
+                y: 1.0 - self.y - self.height,
+                width: self.width,
+                height: self.height,
+            },
+            270 => Self {
+                x: self.y,
+                y: 1.0 - self.x - self.width,
+                width: self.height,
+                height: self.width,
+            },
+            _ => self,
+        }
+    }
 }
 
 /// One matching occurrence of a search query in a document.
@@ -185,7 +221,11 @@ pub struct ReaderState {
     /// Pages currently visible, in reading order. Empty while resting on a
     /// synthetic front/back cover.
     pub visible_pages: Vec<PageIndex>,
+    /// Extra clockwise rotation in degrees (0, 90, 180, 270) for each entry of
+    /// `visible_pages`, aligned by index. Empty while `visible_pages` is empty.
+    pub visible_page_rotations: Vec<u16>,
     pub zoom: ZoomMode,
+    /// Document-level view rotation (separate from per-page rotation).
     pub rotation: u16,
     pub can_next: bool,
     pub can_prev: bool,
@@ -200,6 +240,12 @@ pub enum ReaderAction {
     SetViewMode(ViewMode),
     SetZoom(ZoomMode),
     SetRotation(u16),
+    /// Rotate one page clockwise or counter-clockwise by 90 degrees. This is
+    /// stored per page and does not affect other pages.
+    RotatePage {
+        page_index: PageIndex,
+        clockwise: bool,
+    },
     SetViewport(Viewport),
 }
 
@@ -345,5 +391,45 @@ mod tests {
         let req = RenderRequest::new(0, 0, 0);
         assert_eq!(req.target_width, 1);
         assert_eq!(req.target_height, 1);
+    }
+
+    #[test]
+    fn extra_rotation_swaps_aspect_ratio() {
+        let page = PageInfo {
+            width_pt: 595.0,
+            height_pt: 842.0,
+            rotation: 0,
+        };
+        let rotated = page.aspect_ratio_with_extra_rotation(90);
+        assert!((rotated - 842.0 / 595.0).abs() < 1e-5);
+        let both = PageInfo {
+            rotation: 90,
+            ..page
+        };
+        assert!((both.aspect_ratio_with_extra_rotation(90) - 595.0 / 842.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn normalized_rect_rotates_clockwise() {
+        let rect = NormalizedRect {
+            x: 0.1,
+            y: 0.2,
+            width: 0.3,
+            height: 0.4,
+        };
+        let right = rect.rotated_clockwise(90);
+        assert!((right.x - 0.4).abs() < 1e-6);
+        assert!((right.y - 0.1).abs() < 1e-6);
+        assert!((right.width - 0.4).abs() < 1e-6);
+        assert!((right.height - 0.3).abs() < 1e-6);
+
+        let back = rect.rotated_clockwise(180);
+        assert!((back.x - 0.6).abs() < 1e-6);
+        assert!((back.y - 0.4).abs() < 1e-6);
+
+        let left = rect.rotated_clockwise(270);
+        assert!((left.x - 0.2).abs() < 1e-6);
+        assert!((left.y - 0.6).abs() < 1e-6);
+        assert_eq!(rect.rotated_clockwise(360), rect);
     }
 }
