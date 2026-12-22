@@ -2,22 +2,29 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use pustaka_contract::{
-    DocumentEngine, DocumentHandle, DocumentSource, PageIndex, PageInfo, PustakaError,
-    ReaderAction, ReaderState, RenderRequest, RenderedPage, SearchMatch, SearchOptions, Viewport,
-    A4_ASPECT,
+    DocumentEngine, DocumentHandle, DocumentSource, HighlightColor, PageIndex, PageInfo, PageText,
+    PustakaError, ReaderAction, ReaderState, RenderRequest, RenderedPage, SearchMatch,
+    SearchOptions, TextHighlight, TextRange, Viewport, A4_ASPECT,
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{
-    AppPaths, FileDialog, PageTurnSound, Preferences, RecentFiles, RfdFileDialog,
+    AppPaths, FileDialog, HighlightStore, PageTurnSound, Preferences, ReadingPosition,
+    ReadingPositions, RecentFiles, RfdFileDialog, SystemClipboard, TextClipboard,
 };
-use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use slint::{
+    ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
+};
 
-use crate::{HighlightRect, MainWindow, RecentDocument, SearchResult};
+use crate::{
+    HighlightRect, MainWindow, OverlayRect, RecentDocument, SavedHighlightRect, SearchResult,
+    ToolItem,
+};
 
 /// Long edge (in pixels) used when rasterizing a page for the reader stage.
 const PAGE_RENDER_LONG_EDGE: f32 = 1400.0;
@@ -33,6 +40,199 @@ const DEMO_PDF: &[u8] = include_bytes!(concat!(
     "/../../shared/fixtures/demo.pdf"
 ));
 
+/// Tool template catalog for the welcome page. Flipbook Reader is live; the
+/// remaining entries open placeholder pages with planned capabilities.
+struct ToolTemplate {
+    title: &'static str,
+    description: &'static str,
+    category: &'static str,
+    ready: bool,
+    features: &'static [&'static str],
+}
+
+const TOOL_CATALOG: &[ToolTemplate] = &[
+    ToolTemplate {
+        title: "Flipbook Reader",
+        description: "Open a PDF with realistic page turns.",
+        category: "Read",
+        ready: true,
+        features: &[
+            "Hardcover flipbook navigation and spread view",
+            "Text search, selection, copy, and highlights",
+            "Per-page rotation, zoom, and fullscreen reading",
+        ],
+    },
+    ToolTemplate {
+        title: "Merge PDF",
+        description: "Combine multiple PDFs into one file.",
+        category: "Organize",
+        ready: false,
+        features: &[
+            "Add two or more PDF files in a chosen order",
+            "Reorder, remove, or include page ranges",
+            "Save a combined PDF without changing sources",
+        ],
+    },
+    ToolTemplate {
+        title: "Split PDF",
+        description: "Extract pages into separate files.",
+        category: "Organize",
+        ready: false,
+        features: &[
+            "Split by page ranges or fixed intervals",
+            "Extract only selected pages",
+            "Preserve bookmarks and page quality",
+        ],
+    },
+    ToolTemplate {
+        title: "Compress PDF",
+        description: "Reduce file size for sharing.",
+        category: "Optimize",
+        ready: false,
+        features: &[
+            "Choose quality presets with size estimates",
+            "Downsample embedded images",
+            "Keep selectable text and vector content",
+        ],
+    },
+    ToolTemplate {
+        title: "OCR / Scan",
+        description: "Recognize text in scanned pages. (MCP-ready later)",
+        category: "Intelligence",
+        ready: false,
+        features: &[
+            "Make image-only scans searchable",
+            "Add an invisible text layer",
+            "Reuse OCR through the future built-in MCP bridge",
+        ],
+    },
+    ToolTemplate {
+        title: "Organize Pages",
+        description: "Reorder, delete, extract, and rotate pages.",
+        category: "Organize",
+        ready: false,
+        features: &[
+            "Thumbnail grid with drag-to-reorder",
+            "Delete, duplicate, and extract pages",
+            "Bulk rotate and insert blank pages",
+        ],
+    },
+    ToolTemplate {
+        title: "Convert PDF",
+        description: "Export pages to images or editable formats.",
+        category: "Export",
+        ready: false,
+        features: &[
+            "Export PNG/JPEG page images",
+            "Export text or document formats",
+            "Choose page ranges and resolution",
+        ],
+    },
+    ToolTemplate {
+        title: "Extract Text",
+        description: "Save or copy selectable text from pages.",
+        category: "Export",
+        ready: false,
+        features: &[
+            "Plain-text extraction across all pages",
+            "Optional layout preservation",
+            "Per-page preview before saving",
+        ],
+    },
+    ToolTemplate {
+        title: "Print",
+        description: "Print pages or spreads with preview.",
+        category: "Export",
+        ready: false,
+        features: &[
+            "Print all pages, ranges, or current spread",
+            "Booklet/spread layout options",
+            "Native print dialog integration",
+        ],
+    },
+    ToolTemplate {
+        title: "Protect / Unlock",
+        description: "Add or remove passwords and permissions.",
+        category: "Security",
+        ready: false,
+        features: &[
+            "Password-protect new copies",
+            "Unlock PDFs you are authorized to edit",
+            "Control printing and copying permissions",
+        ],
+    },
+    ToolTemplate {
+        title: "Sign & Fill",
+        description: "Add signatures, initials, and form values.",
+        category: "Edit",
+        ready: false,
+        features: &[
+            "Draw, type, or place a signature",
+            "Fill common form fields",
+            "Save reusable signature presets",
+        ],
+    },
+    ToolTemplate {
+        title: "Redact",
+        description: "Permanently remove sensitive content.",
+        category: "Security",
+        ready: false,
+        features: &[
+            "Mark text, regions, and pages for removal",
+            "Flatten redactions before export",
+            "Verify hidden metadata is stripped",
+        ],
+    },
+    ToolTemplate {
+        title: "Add Watermark",
+        description: "Stamp text or images across pages.",
+        category: "Edit",
+        ready: false,
+        features: &[
+            "Text and image watermarks",
+            "Opacity, rotation, and placement controls",
+            "Apply to selected pages or every page",
+        ],
+    },
+    ToolTemplate {
+        title: "Page Numbers",
+        description: "Insert automatic numbering and headers.",
+        category: "Edit",
+        ready: false,
+        features: &[
+            "Numbering styles and starting value",
+            "Headers, footers, and margins",
+            "Apply to selected page ranges",
+        ],
+    },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum TextTool {
+    #[default]
+    Read,
+    Select,
+    Highlight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SelectionDrag {
+    page_index: PageIndex,
+    side: usize,
+    anchor: usize,
+    focus: usize,
+    moved: bool,
+    /// Highlight under the initial click in Highlight mode; removed when the
+    /// gesture ends without selecting text.
+    candidate_removal: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TextSelection {
+    page_index: PageIndex,
+    range: TextRange,
+}
+
 pub struct AppState {
     engine: PustakaEngine<PdfiumBackend>,
     handle: Option<DocumentHandle>,
@@ -42,6 +242,10 @@ pub struct AppState {
     paths: AppPaths,
     recent: RecentFiles,
     preferences: Preferences,
+    reading_positions: ReadingPositions,
+    highlight_store: HighlightStore,
+    document_key: Option<PathBuf>,
+    clipboard: SystemClipboard,
     sound: PageTurnSound,
     flip: Option<FlipState>,
     title: String,
@@ -51,6 +255,13 @@ pub struct AppState {
     last_fullscreen: bool,
     welcome_targets: Vec<WelcomeTarget>,
     search: SearchState,
+    page_texts: HashMap<PageIndex, PageText>,
+    highlights: Vec<TextHighlight>,
+    tool_mode: TextTool,
+    highlight_color: HighlightColor,
+    selection: Option<TextSelection>,
+    selection_drag: Option<SelectionDrag>,
+    active_tool: Option<usize>,
 }
 
 #[derive(Default)]
@@ -160,6 +371,8 @@ impl AppState {
         let paths = AppPaths::default_for_app();
         let recent = RecentFiles::load(&paths.recent_files_path());
         let preferences = Preferences::load(&paths.preferences_path());
+        let reading_positions = ReadingPositions::load(&paths.reading_positions_path());
+        let highlight_store = HighlightStore::load(&paths.highlights_path());
 
         Self {
             engine,
@@ -170,6 +383,10 @@ impl AppState {
             paths,
             recent,
             preferences,
+            reading_positions,
+            highlight_store,
+            document_key: None,
+            clipboard: SystemClipboard,
             sound: PageTurnSound::new(),
             flip: None,
             title: "Pustaka".to_string(),
@@ -179,7 +396,29 @@ impl AppState {
             last_fullscreen: false,
             welcome_targets: Vec::new(),
             search: SearchState::default(),
+            page_texts: HashMap::new(),
+            highlights: Vec::new(),
+            tool_mode: TextTool::Read,
+            highlight_color: HighlightColor::Yellow,
+            selection: None,
+            selection_drag: None,
+            active_tool: None,
         }
+    }
+
+    /// Load and cache the extractable text and character geometry for a page.
+    fn ensure_page_text(&mut self, page_index: PageIndex) -> Option<&PageText> {
+        if !self.page_texts.contains_key(&page_index) {
+            let text = match self.handle {
+                Some(handle) => self
+                    .engine
+                    .page_text(handle, page_index)
+                    .unwrap_or_default(),
+                None => PageText::default(),
+            };
+            self.page_texts.insert(page_index, text);
+        }
+        self.page_texts.get(&page_index)
     }
 
     /// Extra clockwise rotation for one page, from the active session.
@@ -390,6 +629,568 @@ fn push_highlights(ui: &MainWindow, state: &AppState) {
     ui.set_right_highlights(ModelRc::new(VecModel::from(right)));
 }
 
+fn highlight_kind(color: HighlightColor) -> i32 {
+    match color {
+        HighlightColor::Yellow => 0,
+        HighlightColor::Green => 1,
+        HighlightColor::Pink => 2,
+    }
+}
+
+fn highlight_color_from_kind(kind: i32) -> HighlightColor {
+    match kind {
+        1 => HighlightColor::Green,
+        2 => HighlightColor::Pink,
+        _ => HighlightColor::Yellow,
+    }
+}
+
+/// Convert a display-normalized point on a page that has extra clockwise
+/// rotation back into the unrotated page space used by `PageText`.
+fn unrotate_point(rotation: u16, x: f32, y: f32) -> (f32, f32) {
+    match rotation % 360 {
+        90 => (y, 1.0 - x),
+        180 => (1.0 - x, 1.0 - y),
+        270 => (1.0 - y, x),
+        _ => (x, y),
+    }
+}
+
+fn visible_page_for_side(state: &AppState, side: usize) -> Option<(PageIndex, u16)> {
+    let session = state.session.as_ref()?;
+    let reader = session.state();
+    if reader.at_front_cover || reader.at_back_cover {
+        return None;
+    }
+    let page = if side == 1 {
+        *reader.visible_pages.get(1)?
+    } else {
+        *reader.visible_pages.first()?
+    };
+    let rotation = if side == 1 {
+        reader.visible_page_rotations.get(1).copied().unwrap_or(0)
+    } else {
+        reader.visible_page_rotations.first().copied().unwrap_or(0)
+    };
+    Some((page, rotation))
+}
+
+fn saved_highlights_for_page(
+    state: &AppState,
+    page: Option<PageIndex>,
+    rotation: u16,
+) -> Vec<SavedHighlightRect> {
+    let Some(page) = page else {
+        return Vec::new();
+    };
+    let Some(text) = state.page_texts.get(&page) else {
+        return Vec::new();
+    };
+    let mut rects = Vec::new();
+    for highlight in state
+        .highlights
+        .iter()
+        .filter(|highlight| highlight.page_index == page)
+    {
+        for rect in text.selection_rects(highlight.range) {
+            let rotated = rect.rotated_clockwise(rotation);
+            rects.push(SavedHighlightRect {
+                x: rotated.x,
+                y: rotated.y,
+                w: rotated.width,
+                h: rotated.height,
+                kind: highlight_kind(highlight.color),
+            });
+        }
+    }
+    rects
+}
+
+fn selection_for_page(
+    state: &AppState,
+    page: Option<PageIndex>,
+    rotation: u16,
+) -> Vec<OverlayRect> {
+    let Some(page) = page else {
+        return Vec::new();
+    };
+    let Some(selection) = state.selection else {
+        return Vec::new();
+    };
+    if selection.page_index != page || selection.range.is_empty() {
+        return Vec::new();
+    }
+    let Some(text) = state.page_texts.get(&page) else {
+        return Vec::new();
+    };
+    text.selection_rects(selection.range)
+        .into_iter()
+        .map(|rect| {
+            let rotated = rect.rotated_clockwise(rotation);
+            OverlayRect {
+                x: rotated.x,
+                y: rotated.y,
+                w: rotated.width,
+                h: rotated.height,
+            }
+        })
+        .collect()
+}
+
+/// Push persisted highlights, the active selection, and tool-mode chrome.
+fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
+    let (visible, rotations) = match state.session.as_ref() {
+        Some(session) => {
+            let reader = session.state();
+            if reader.at_front_cover || reader.at_back_cover {
+                (Vec::new(), Vec::new())
+            } else {
+                (reader.visible_pages, reader.visible_page_rotations)
+            }
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+
+    // A selection belongs to the visible page; navigating away clears it so
+    // the floating action bar and Ctrl/Cmd+C never apply to hidden text.
+    if let Some(selection) = state.selection {
+        if !visible.contains(&selection.page_index) {
+            state.selection = None;
+            state.selection_drag = None;
+        }
+    }
+
+    let needed: Vec<PageIndex> = visible
+        .iter()
+        .copied()
+        .filter(|page| {
+            state
+                .highlights
+                .iter()
+                .any(|highlight| highlight.page_index == *page)
+                || state
+                    .selection
+                    .map(|selection| selection.page_index == *page)
+                    .unwrap_or(false)
+        })
+        .collect();
+    for page in needed {
+        state.ensure_page_text(page);
+    }
+
+    let left = visible.first().copied();
+    let right = visible.get(1).copied();
+    let left_rotation = rotations.first().copied().unwrap_or(0);
+    let right_rotation = rotations.get(1).copied().unwrap_or(0);
+
+    ui.set_left_saved_highlights(ModelRc::new(VecModel::from(saved_highlights_for_page(
+        state,
+        left,
+        left_rotation,
+    ))));
+    ui.set_right_saved_highlights(ModelRc::new(VecModel::from(saved_highlights_for_page(
+        state,
+        right,
+        right_rotation,
+    ))));
+    ui.set_left_selection(ModelRc::new(VecModel::from(selection_for_page(
+        state,
+        left,
+        left_rotation,
+    ))));
+    ui.set_right_selection(ModelRc::new(VecModel::from(selection_for_page(
+        state,
+        right,
+        right_rotation,
+    ))));
+    ui.set_tool_mode(match state.tool_mode {
+        TextTool::Read => 0,
+        TextTool::Select => 1,
+        TextTool::Highlight => 2,
+    });
+    ui.set_highlight_color(highlight_kind(state.highlight_color));
+    ui.set_selection_active(
+        state
+            .selection
+            .map(|selection| !selection.range.is_empty())
+            .unwrap_or(false),
+    );
+}
+
+fn save_highlights(state: &mut AppState) {
+    let Some(key) = state.document_key.clone() else {
+        return;
+    };
+    state.highlight_store.replace(&key, &state.highlights);
+    let _ = state.paths.ensure();
+    if let Err(error) = state.highlight_store.save(&state.paths.highlights_path()) {
+        state.status = format!("Could not save highlights: {error}");
+    }
+}
+
+fn save_reading_position(state: &mut AppState) {
+    let Some(key) = state.document_key.clone() else {
+        return;
+    };
+    let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
+        return;
+    };
+    let position = if reader.at_front_cover {
+        ReadingPosition::front_cover()
+    } else if reader.at_back_cover {
+        ReadingPosition::back_cover(reader.page_count.saturating_sub(1))
+    } else {
+        ReadingPosition::on_page(reader.current_page)
+    };
+    if state.reading_positions.get(&key) == Some(position) {
+        return;
+    }
+    state.reading_positions.set(key, position);
+    let _ = state.paths.ensure();
+    if let Err(error) = state
+        .reading_positions
+        .save(&state.paths.reading_positions_path())
+    {
+        state.status = format!("Could not save reading position: {error}");
+    }
+}
+
+fn restore_reading_position(session: &mut ReaderSession, position: ReadingPosition) {
+    if position.at_front_cover || session.page_count() == 0 {
+        return;
+    }
+    if position.at_back_cover {
+        let last = session.page_count().saturating_sub(1);
+        session.dispatch(ReaderAction::GoToPage(last));
+        session.dispatch(ReaderAction::NextPage);
+    } else {
+        session.dispatch(ReaderAction::GoToPage(position.page_index));
+    }
+}
+
+fn push_rotation_ui(ui: &MainWindow, state: &AppState) {
+    let mut can_left = false;
+    let mut can_right = false;
+    let mut left_label = String::from("Page");
+    let mut right_label = String::from("Right page");
+    let mut left_deg = 0i32;
+    let mut right_deg = 0i32;
+
+    if let Some(session) = state.session.as_ref() {
+        let reader = session.state();
+        if !reader.at_front_cover && !reader.at_back_cover {
+            if let Some(&page) = reader.visible_pages.first() {
+                can_left = true;
+                left_deg = reader.visible_page_rotations.first().copied().unwrap_or(0) as i32;
+                left_label = if reader.spread && reader.visible_pages.len() > 1 {
+                    format!("Left page {} ({}°)", page + 1, left_deg)
+                } else {
+                    format!("Page {} ({}°)", page + 1, left_deg)
+                };
+            }
+            if let Some(&page) = reader.visible_pages.get(1) {
+                can_right = true;
+                right_deg = reader.visible_page_rotations.get(1).copied().unwrap_or(0) as i32;
+                right_label = format!("Right page {} ({}°)", page + 1, right_deg);
+            }
+        }
+    }
+
+    ui.set_can_rotate_left(can_left);
+    ui.set_can_rotate_right(can_right);
+    ui.set_rotate_left_label(left_label.into());
+    ui.set_rotate_right_label(right_label.into());
+    ui.set_rotate_left_deg(left_deg);
+    ui.set_rotate_right_deg(right_deg);
+}
+
+fn find_highlight_at(
+    state: &AppState,
+    page: PageIndex,
+    rotation: u16,
+    x: f32,
+    y: f32,
+) -> Option<usize> {
+    let text = state.page_texts.get(&page)?;
+    state
+        .highlights
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, highlight)| {
+            if highlight.page_index != page {
+                return None;
+            }
+            let hit = text
+                .selection_rects(highlight.range)
+                .into_iter()
+                .any(|rect| {
+                    let rotated = rect.rotated_clockwise(rotation);
+                    x >= rotated.x
+                        && x <= rotated.x + rotated.width
+                        && y >= rotated.y
+                        && y <= rotated.y + rotated.height
+                });
+            hit.then_some(index)
+        })
+}
+
+fn caret_at(state: &mut AppState, page: PageIndex, rotation: u16, x: f32, y: f32) -> usize {
+    let (bx, by) = unrotate_point(rotation, x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+    state
+        .ensure_page_text(page)
+        .map(|text| text.caret_index_at(bx, by))
+        .unwrap_or(0)
+}
+
+fn selection_begin(ui: &MainWindow, state: &mut AppState, side: usize, x: f32, y: f32) {
+    if state.flip.is_some() {
+        return;
+    }
+    let Some((page, rotation)) = visible_page_for_side(state, side) else {
+        return;
+    };
+    let px = x.clamp(0.0, 1.0);
+    let py = y.clamp(0.0, 1.0);
+    let caret = caret_at(state, page, rotation, px, py);
+    let candidate_removal = if state.tool_mode == TextTool::Highlight {
+        find_highlight_at(state, page, rotation, px, py)
+    } else {
+        None
+    };
+    state.selection = Some(TextSelection {
+        page_index: page,
+        range: TextRange {
+            start: caret,
+            end: caret,
+        },
+    });
+    state.selection_drag = Some(SelectionDrag {
+        page_index: page,
+        side,
+        anchor: caret,
+        focus: caret,
+        moved: false,
+        candidate_removal,
+    });
+    push_text_overlays(ui, state);
+}
+
+fn selection_update(ui: &MainWindow, state: &mut AppState, side: usize, x: f32, y: f32) {
+    let Some(mut drag) = state.selection_drag else {
+        return;
+    };
+    let Some((page, rotation)) = visible_page_for_side(state, side) else {
+        return;
+    };
+    if page != drag.page_index {
+        return;
+    }
+    let caret = caret_at(state, page, rotation, x, y);
+    if caret != drag.focus {
+        drag.focus = caret;
+        drag.moved = true;
+    }
+    drag.side = side;
+    state.selection_drag = Some(drag);
+    if let Some(selection) = state.selection.as_mut() {
+        if selection.page_index == page {
+            selection.range = TextRange::new(drag.anchor, caret);
+        }
+    }
+    push_text_overlays(ui, state);
+}
+
+fn selection_end(ui: &MainWindow, state: &mut AppState) {
+    let Some(drag) = state.selection_drag.take() else {
+        return;
+    };
+    let selection = state.selection;
+    if state.tool_mode == TextTool::Highlight {
+        if let Some(selection) = selection.filter(|selection| !selection.range.is_empty()) {
+            let color = state.highlight_color;
+            state.highlights.push(TextHighlight {
+                page_index: selection.page_index,
+                range: selection.range,
+                color,
+            });
+            save_highlights(state);
+            state.selection = None;
+            state.status = format!(
+                "Added {} highlight on page {} ({} characters).",
+                color.as_key(),
+                selection.page_index + 1,
+                selection.range.len()
+            );
+            ui.set_status_text(state.status.clone().into());
+        } else if let Some(index) = drag.candidate_removal {
+            if index < state.highlights.len() {
+                let removed = state.highlights.remove(index);
+                save_highlights(state);
+                state.status = format!(
+                    "Removed {} highlight on page {}.",
+                    removed.color.as_key(),
+                    removed.page_index + 1
+                );
+                ui.set_status_text(state.status.clone().into());
+            }
+            state.selection = None;
+        } else {
+            state.selection = None;
+        }
+    } else if let Some(selection) = selection.filter(|selection| !selection.range.is_empty()) {
+        state.status = format!(
+            "Selected {} characters. Press Ctrl/Cmd+C to copy or use Highlight.",
+            selection.range.len()
+        );
+        ui.set_status_text(state.status.clone().into());
+    } else {
+        state.selection = None;
+    }
+    push_text_overlays(ui, state);
+}
+
+fn clear_selection(ui: &MainWindow, state: &mut AppState) {
+    state.selection = None;
+    state.selection_drag = None;
+    push_text_overlays(ui, state);
+}
+
+fn copy_selection(ui: &MainWindow, state: &mut AppState) {
+    let Some(selection) = state
+        .selection
+        .filter(|selection| !selection.range.is_empty())
+    else {
+        state.status = "Select text on a page first, then copy.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    };
+    let text = state
+        .page_texts
+        .get(&selection.page_index)
+        .map(|page| page.selection_text(selection.range))
+        .unwrap_or_default();
+    if text.is_empty() {
+        state.status = "The selection contains no copyable text.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    }
+    match state.clipboard.set_text(&text) {
+        Ok(()) => {
+            state.status = format!(
+                "Copied {} character{} to the clipboard.",
+                text.chars().count(),
+                if text.chars().count() == 1 { "" } else { "s" }
+            );
+        }
+        Err(error) => {
+            state.status = format!("Could not copy text: {error}");
+        }
+    }
+    ui.set_status_text(state.status.clone().into());
+}
+
+fn highlight_selection(ui: &MainWindow, state: &mut AppState) {
+    let Some(selection) = state
+        .selection
+        .filter(|selection| !selection.range.is_empty())
+    else {
+        state.status = "Select text on a page first, then highlight it.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    };
+    let color = state.highlight_color;
+    state.highlights.push(TextHighlight {
+        page_index: selection.page_index,
+        range: selection.range,
+        color,
+    });
+    save_highlights(state);
+    state.selection = None;
+    state.selection_drag = None;
+    state.status = format!(
+        "Added {} highlight on page {} ({} characters).",
+        color.as_key(),
+        selection.page_index + 1,
+        selection.range.len()
+    );
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn set_tool(ui: &MainWindow, state: &mut AppState, tool_id: i32) {
+    let tool = match tool_id {
+        1 => TextTool::Select,
+        2 => TextTool::Highlight,
+        _ => TextTool::Read,
+    };
+    if state.tool_mode != tool {
+        state.tool_mode = tool;
+        state.selection = None;
+        state.selection_drag = None;
+        state.status = match tool {
+            TextTool::Read => "Reading mode: click page corners or edges to turn pages.",
+            TextTool::Select => "Select tool: drag across page text, then copy or highlight.",
+            TextTool::Highlight => {
+                "Highlight tool: drag across text to highlight; click a highlight to remove it."
+            }
+        }
+        .to_string();
+        ui.set_status_text(state.status.clone().into());
+    }
+    push_text_overlays(ui, state);
+}
+
+fn set_highlight_color(ui: &MainWindow, state: &mut AppState, kind: i32) {
+    let color = highlight_color_from_kind(kind);
+    state.highlight_color = color;
+    state.status = format!("Highlight color: {}.", color.as_key());
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
+    let Ok(index) = usize::try_from(index) else {
+        return;
+    };
+    let Some(tool) = TOOL_CATALOG.get(index) else {
+        return;
+    };
+    if tool.ready {
+        return;
+    }
+    state.active_tool = Some(index);
+    let features: Vec<SharedString> = tool
+        .features
+        .iter()
+        .map(|feature| SharedString::from(*feature))
+        .collect();
+    ui.set_tool_page_open(true);
+    ui.set_tool_page_title(tool.title.into());
+    ui.set_tool_page_category(tool.category.into());
+    ui.set_tool_page_description(tool.description.into());
+    ui.set_tool_page_features(ModelRc::new(VecModel::from(features)));
+}
+
+fn close_tool_placeholder(ui: &MainWindow, state: &mut AppState) {
+    state.active_tool = None;
+    ui.set_tool_page_open(false);
+}
+
+fn push_tools(ui: &MainWindow) {
+    let tools: Vec<ToolItem> = TOOL_CATALOG
+        .iter()
+        .map(|tool| ToolItem {
+            title: tool.title.into(),
+            description: tool.description.into(),
+            badge: if tool.ready { "Ready" } else { "Soon" }.into(),
+            category: tool.category.into(),
+            ready: tool.ready,
+        })
+        .collect();
+    ui.set_tools(ModelRc::new(VecModel::from(tools)));
+}
+
 fn push_search_ui(ui: &MainWindow, state: &AppState) {
     let results: Vec<SearchResult> = state
         .search
@@ -585,6 +1386,7 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
         ui.set_page_label("— / —".into());
         ui.set_page_input("1".into());
         ui.set_spread(false);
+        ui.set_has_right_page(false);
         ui.set_flipping(false);
         ui.set_single_turn(false);
         ui.set_cover_opening(false);
@@ -596,12 +1398,20 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
         ui.set_peek_next_cover(false);
         ui.set_peek_prev_cover(false);
         push_highlights(ui, state);
+        push_text_overlays(ui, state);
+        push_rotation_ui(ui, state);
         refresh_welcome(ui, state);
         return;
     };
 
     ui.set_welcome(false);
     ui.set_spread(reader.spread);
+    ui.set_has_right_page(
+        reader.spread
+            && reader.visible_pages.len() > 1
+            && !reader.at_front_cover
+            && !reader.at_back_cover,
+    );
     ui.set_doc_author(state.author.clone().into());
     ui.set_doc_meta(
         format!(
@@ -744,6 +1554,9 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
         ui.set_flip_forward(flip.forward);
     }
     push_highlights(ui, state);
+    push_text_overlays(ui, state);
+    push_rotation_ui(ui, state);
+    save_reading_position(state);
 }
 
 fn title_from_path(path: &std::path::Path) -> String {
@@ -764,20 +1577,53 @@ fn open_source(
     display: String,
     title_fallback: String,
     recent_path: Option<PathBuf>,
+    document_key: Option<PathBuf>,
 ) {
     match state.engine.open(&source) {
         Ok(handle) => {
+            // Persist where the previous document was left before swapping.
+            save_reading_position(state);
             if let Some(old) = state.handle.take() {
                 let _ = state.engine.close(old);
             }
             state.handle = Some(handle);
             state.cache.clear();
             state.flip = None;
+            state.page_texts.clear();
+            state.selection = None;
+            state.selection_drag = None;
+            state.tool_mode = TextTool::Read;
+            state.active_tool = None;
+            ui.set_tool_page_open(false);
+            state.document_key = document_key;
+            state.highlights = state
+                .document_key
+                .as_ref()
+                .map(|key| state.highlight_store.get(key))
+                .unwrap_or_default();
             reset_search(ui, state);
 
             match state.engine.document_info(handle) {
                 Ok(info) => {
-                    state.session = Some(ReaderSession::new(info.page_count, viewport_from(ui)));
+                    let mut session = ReaderSession::new(info.page_count, viewport_from(ui));
+                    let restored = state
+                        .document_key
+                        .as_ref()
+                        .and_then(|key| state.reading_positions.get(key));
+                    if let Some(position) = restored {
+                        restore_reading_position(&mut session, position);
+                    }
+                    let resumed = restored.and_then(|position| {
+                        let reader = session.state();
+                        if position.at_front_cover || reader.page_count == 0 {
+                            None
+                        } else if reader.at_back_cover {
+                            Some("the back cover".to_string())
+                        } else {
+                            Some(format!("page {}", reader.current_page + 1))
+                        }
+                    });
+                    state.session = Some(session);
                     state.title = info
                         .title
                         .clone()
@@ -794,6 +1640,9 @@ fn open_source(
                         ""
                     };
                     state.status = format!("Opened {display} ({} pages{toc})", info.page_count);
+                    if let Some(resumed) = resumed {
+                        state.status.push_str(&format!(" · resumed at {resumed}"));
+                    }
                     if let Some(path) = recent_path {
                         state.recent.add(path);
                         let _ = state.paths.ensure();
@@ -804,6 +1653,8 @@ fn open_source(
                 Err(error) => {
                     state.status = format!("Could not read document: {error}");
                     state.session = None;
+                    state.document_key = None;
+                    state.highlights.clear();
                     refresh(ui, state);
                 }
             }
@@ -815,10 +1666,15 @@ fn open_source(
     }
 }
 
+fn document_key_for_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// Open a document at `path`.
 fn open_path(ui: &MainWindow, state: &mut AppState, path: PathBuf) {
     let display = path.display().to_string();
     let fallback = title_from_path(&path);
+    let key = document_key_for_path(&path);
     open_source(
         ui,
         state,
@@ -826,6 +1682,7 @@ fn open_path(ui: &MainWindow, state: &mut AppState, path: PathBuf) {
         display,
         fallback,
         Some(path),
+        Some(key),
     );
 }
 
@@ -842,22 +1699,37 @@ fn open_demo(ui: &MainWindow, state: &mut AppState) {
         "the built-in sample PDF".to_string(),
         "Pustaka Demo Document".to_string(),
         None,
+        Some(PathBuf::from("builtin://pustaka-demo.pdf")),
     );
 }
 
 /// Close the current document and return to the welcome page.
 fn close_document(ui: &MainWindow, state: &mut AppState) {
+    save_reading_position(state);
     if let Some(handle) = state.handle.take() {
         let _ = state.engine.close(handle);
     }
     state.session = None;
     state.cache.clear();
     state.flip = None;
+    state.document_key = None;
+    state.page_texts.clear();
+    state.highlights.clear();
+    state.selection = None;
+    state.selection_drag = None;
+    state.tool_mode = TextTool::Read;
+    state.active_tool = None;
+    ui.set_tool_page_open(false);
     state.title = "Pustaka".to_string();
     state.author = String::new();
     state.status = "Open a PDF or choose a recent document to start reading.".to_string();
     reset_search(ui, state);
     refresh(ui, state);
+}
+
+/// Persist user state when the app is exiting through any path.
+pub fn persist_state(state: &mut AppState) {
+    save_reading_position(state);
 }
 
 fn goto_page(ui: &MainWindow, state: &mut AppState, text: &str) {
@@ -1066,54 +1938,53 @@ pub fn tick(ui: &MainWindow, state: &mut AppState) {
     }
 }
 
-/// Rotate every page currently visible in the session clockwise or
-/// counter-clockwise by 90° and return a user-facing status message.
-fn rotate_session_visible_pages(session: &mut ReaderSession, clockwise: bool) -> String {
-    let visible = session.state().visible_pages;
-    if visible.is_empty() {
+/// Rotate one explicitly chosen visible page (`side` 0 = left/current page,
+/// 1 = right page of a spread) clockwise or counter-clockwise by 90° and
+/// return a user-facing status message. Other pages keep their orientation.
+fn rotate_session_page(session: &mut ReaderSession, side: usize, clockwise: bool) -> String {
+    let reader = session.state();
+    if reader.at_front_cover || reader.at_back_cover || reader.visible_pages.is_empty() {
         return "Open the book to rotate a page.".to_string();
     }
-    for &page in &visible {
-        session.dispatch(ReaderAction::RotatePage {
-            page_index: page,
-            clockwise,
-        });
-    }
-    let first_page = visible[0];
-    let rotation = session.page_rotation(first_page);
+    let page = if side == 1 {
+        match reader.visible_pages.get(1) {
+            Some(&page) => page,
+            None => return "There is no right page in this view.".to_string(),
+        }
+    } else {
+        reader.visible_pages[0]
+    };
+    session.dispatch(ReaderAction::RotatePage {
+        page_index: page,
+        clockwise,
+    });
+    let rotation = session.page_rotation(page);
     let direction = if clockwise {
         "clockwise"
     } else {
         "counter-clockwise"
     };
-    if visible.len() > 1 {
-        format!(
-            "Rotated {} pages {direction} ({rotation}° per page)",
-            visible.len()
-        )
-    } else {
-        format!("Rotated page {} {direction} ({rotation}°)", first_page + 1)
-    }
+    format!("Rotated page {} {direction} ({rotation}°)", page + 1)
 }
 
-/// Rotate every currently visible page clockwise or counter-clockwise by 90°.
-/// Rotation is stored per page in the session so each page keeps its own
-/// orientation as the reader navigates.
-fn rotate_visible_pages(ui: &MainWindow, state: &mut AppState, clockwise: bool) {
+/// Rotate one target page in the active session. `side` picks the left or
+/// right page explicitly; rotation is stored per page in the session so each
+/// page keeps its own orientation as the reader navigates.
+fn rotate_page(ui: &MainWindow, state: &mut AppState, side: usize, clockwise: bool) {
     if state.flip.is_some() {
         return;
     }
     let Some(session) = state.session.as_mut() else {
         return;
     };
-    let message = rotate_session_visible_pages(session, clockwise);
-    state.status = message;
+    state.status = rotate_session_page(session, side, clockwise);
     refresh(ui, state);
 }
 
 /// Connect Slint callbacks to app logic.
 pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
     let weak = ui.as_weak();
+    push_tools(ui);
 
     ui.on_open_clicked({
         let state = state.clone();
@@ -1203,7 +2074,7 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move || {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
-                    rotate_visible_pages(&ui, &mut state, false);
+                    rotate_page(&ui, &mut state, 0, false);
                 }
             }
         }
@@ -1215,7 +2086,7 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move || {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
-                    rotate_visible_pages(&ui, &mut state, true);
+                    rotate_page(&ui, &mut state, 0, true);
                 }
             }
         }
@@ -1394,14 +2265,158 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         }
     });
 
-    ui.on_quit_app(|| {
-        let _ = slint::quit_event_loop();
+    ui.on_rotate_page({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |side, clockwise| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    rotate_page(
+                        &ui,
+                        &mut state,
+                        usize::try_from(side).unwrap_or(0),
+                        clockwise,
+                    );
+                }
+            }
+        }
+    });
+
+    ui.on_set_tool({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |tool| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    set_tool(&ui, &mut state, tool);
+                }
+            }
+        }
+    });
+
+    ui.on_highlight_color_changed({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |kind| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    set_highlight_color(&ui, &mut state, kind);
+                }
+            }
+        }
+    });
+
+    ui.on_selection_begin({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |side, x, y| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    selection_begin(&ui, &mut state, usize::try_from(side).unwrap_or(0), x, y);
+                }
+            }
+        }
+    });
+
+    ui.on_selection_update({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |side, x, y| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    selection_update(&ui, &mut state, usize::try_from(side).unwrap_or(0), x, y);
+                }
+            }
+        }
+    });
+
+    ui.on_selection_end({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    selection_end(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_copy_selection({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    copy_selection(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_highlight_selection({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    highlight_selection(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_clear_selection({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    clear_selection(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_tool_clicked({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    open_tool_placeholder(&ui, &mut state, index);
+                }
+            }
+        }
+    });
+
+    ui.on_tool_page_close({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    close_tool_placeholder(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_quit_app({
+        let state = state.clone();
+        move || {
+            if let Ok(mut state) = state.try_borrow_mut() {
+                persist_state(&mut state);
+            }
+            let _ = slint::quit_event_loop();
+        }
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pustaka_contract::NormalizedRect;
 
     fn spread_session(page_count: u32) -> ReaderSession {
         ReaderSession::new(
@@ -1414,18 +2429,103 @@ mod tests {
     }
 
     #[test]
-    fn rotating_visible_pages_updates_both_and_wraps() {
+    fn rotating_explicit_page_leaves_neighbor_unchanged_and_wraps() {
         let mut session = spread_session(5);
         session.dispatch(ReaderAction::NextPage);
         assert_eq!(session.state().visible_pages, vec![0, 1]);
 
-        let clockwise = rotate_session_visible_pages(&mut session, true);
-        assert_eq!(clockwise, "Rotated 2 pages clockwise (90° per page)");
+        let left = rotate_session_page(&mut session, 0, true);
+        assert_eq!(left, "Rotated page 1 clockwise (90°)");
+        assert_eq!(session.state().visible_page_rotations, vec![90, 0]);
+
+        let right = rotate_session_page(&mut session, 1, true);
+        assert_eq!(right, "Rotated page 2 clockwise (90°)");
         assert_eq!(session.state().visible_page_rotations, vec![90, 90]);
 
-        let counter = rotate_session_visible_pages(&mut session, false);
-        assert_eq!(counter, "Rotated 2 pages counter-clockwise (0° per page)");
-        assert_eq!(session.state().visible_page_rotations, vec![0, 0]);
+        let left_back = rotate_session_page(&mut session, 0, false);
+        assert_eq!(left_back, "Rotated page 1 counter-clockwise (0°)");
+        assert_eq!(session.state().visible_page_rotations, vec![0, 90]);
+    }
+
+    #[test]
+    fn rotating_right_side_without_right_page_is_rejected() {
+        let mut session = spread_session(5);
+        for _ in 0..3 {
+            session.dispatch(ReaderAction::NextPage);
+        }
+        assert_eq!(session.state().visible_pages, vec![4]);
+
+        let message = rotate_session_page(&mut session, 1, true);
+        assert_eq!(message, "There is no right page in this view.");
+        assert_eq!(session.page_rotation(4), 0);
+    }
+
+    #[test]
+    fn restore_saved_position_opens_page_and_back_cover() {
+        let mut session = spread_session(6);
+        assert!(session.state().at_front_cover);
+        restore_reading_position(&mut session, ReadingPosition::on_page(3));
+        assert_eq!(session.state().visible_pages, vec![2, 3]);
+
+        let mut back = spread_session(6);
+        restore_reading_position(&mut back, ReadingPosition::back_cover(5));
+        assert!(back.state().at_back_cover);
+        assert_eq!(back.state().current_page, 5);
+
+        let mut front = spread_session(6);
+        restore_reading_position(&mut front, ReadingPosition::front_cover());
+        assert!(front.state().at_front_cover);
+    }
+
+    #[test]
+    fn tool_catalog_has_ready_reader_and_placeholder_tools() {
+        let ready = TOOL_CATALOG.iter().filter(|tool| tool.ready).count();
+        assert_eq!(ready, 1);
+        assert!(TOOL_CATALOG[0].ready);
+        assert!(TOOL_CATALOG.len() >= 12);
+        for tool in TOOL_CATALOG {
+            assert!(!tool.title.trim().is_empty());
+            assert!(!tool.description.trim().is_empty());
+            assert!(!tool.category.trim().is_empty());
+            assert!(!tool.features.is_empty());
+        }
+        for pair in TOOL_CATALOG.windows(2) {
+            assert_ne!(pair[0].title, pair[1].title);
+        }
+    }
+
+    #[test]
+    fn highlight_kind_round_trips_colors() {
+        for color in [
+            HighlightColor::Yellow,
+            HighlightColor::Green,
+            HighlightColor::Pink,
+        ] {
+            assert_eq!(highlight_color_from_kind(highlight_kind(color)), color);
+        }
+    }
+
+    #[test]
+    fn unrotate_point_round_trips_clockwise_rotations() {
+        let point = (0.23f32, 0.71f32);
+        for rotation in [0u16, 90, 180, 270] {
+            let rect = NormalizedRect {
+                x: point.0,
+                y: point.1,
+                width: 0.0,
+                height: 0.0,
+            };
+            let rotated = rect.rotated_clockwise(rotation);
+            let back = unrotate_point(rotation, rotated.x, rotated.y);
+            assert!(
+                (back.0 - point.0).abs() < 1e-6,
+                "x for {rotation}°: {back:?}"
+            );
+            assert!(
+                (back.1 - point.1).abs() < 1e-6,
+                "y for {rotation}°: {back:?}"
+            );
+        }
     }
 
     #[test]
@@ -1469,14 +2569,14 @@ mod tests {
         }
         assert_eq!(session.state().visible_pages, vec![4]);
 
-        let message = rotate_session_visible_pages(&mut session, true);
+        let message = rotate_session_page(&mut session, 0, true);
         assert_eq!(message, "Rotated page 5 clockwise (90°)");
         assert_eq!(session.page_rotation(4), 90);
         assert_eq!(session.page_rotation(0), 0);
 
         session.dispatch(ReaderAction::NextPage);
         assert!(session.state().at_back_cover);
-        let cover = rotate_session_visible_pages(&mut session, true);
+        let cover = rotate_session_page(&mut session, 0, true);
         assert_eq!(cover, "Open the book to rotate a page.");
         assert_eq!(session.page_rotation(4), 90);
     }

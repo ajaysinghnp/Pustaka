@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 
 use pustaka_contract::{
-    DocumentInfo, DocumentSource, OutlineItem, PageIndex, PageInfo, PustakaError, RenderRequest,
-    RenderedPage, SearchMatch, SearchOptions,
+    DocumentInfo, DocumentSource, OutlineItem, PageIndex, PageInfo, PageText, PustakaError,
+    RenderRequest, RenderedPage, SearchMatch, SearchOptions,
 };
 
 /// Backend document identifier, scoped to one backend instance.
@@ -41,6 +41,13 @@ pub trait PdfBackend {
         query: &str,
         options: &SearchOptions,
     ) -> Result<Vec<SearchMatch>, PustakaError>;
+
+    /// Extract text and character geometry for one page.
+    fn page_text(
+        &self,
+        document: BackendDocumentId,
+        page_index: PageIndex,
+    ) -> Result<PageText, PustakaError>;
 
     fn render_page(
         &mut self,
@@ -155,6 +162,22 @@ impl PdfBackend for DemoBackend {
             return Ok(Vec::new());
         }
         Ok(Vec::new())
+    }
+
+    fn page_text(
+        &self,
+        document: BackendDocumentId,
+        page_index: PageIndex,
+    ) -> Result<PageText, PustakaError> {
+        // Synthetic demo pages have drawn glyphs, not extractable text.
+        let page_count = self.pages(document)?;
+        if page_index >= page_count {
+            return Err(PustakaError::PageOutOfRange {
+                page_index,
+                page_count,
+            });
+        }
+        Ok(PageText::default())
     }
 
     fn render_page(

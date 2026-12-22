@@ -35,6 +35,14 @@ impl AppPaths {
         self.data_dir.join("preferences.txt")
     }
 
+    pub fn reading_positions_path(&self) -> PathBuf {
+        self.data_dir.join("reading-positions.txt")
+    }
+
+    pub fn highlights_path(&self) -> PathBuf {
+        self.data_dir.join("highlights.txt")
+    }
+
     /// Best-effort directory creation.
     pub fn ensure(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.data_dir)

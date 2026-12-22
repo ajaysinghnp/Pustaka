@@ -36,6 +36,9 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     let result = ui.run();
+    if let Ok(mut state) = state.try_borrow_mut() {
+        app::persist_state(&mut state);
+    }
     drop(timer);
     result
 }

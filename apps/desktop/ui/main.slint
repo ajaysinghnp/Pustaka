@@ -21,6 +21,29 @@ export struct HighlightRect {
     active: bool,
 }
 
+export struct OverlayRect {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
+export struct SavedHighlightRect {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    kind: int,
+}
+
+export struct ToolItem {
+    title: string,
+    description: string,
+    badge: string,
+    category: string,
+    ready: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Reusable chrome
 // ---------------------------------------------------------------------------
@@ -1204,6 +1227,33 @@ export component MainWindow inherits Window {
     in-out property <[HighlightRect]> right-highlights;
     in-out property <int> search-focus-tick: 0;
 
+    // Persisted text highlights, active selection, and text-tool chrome.
+    in-out property <[SavedHighlightRect]> left-saved-highlights;
+    in-out property <[SavedHighlightRect]> right-saved-highlights;
+    in-out property <[OverlayRect]> left-selection;
+    in-out property <[OverlayRect]> right-selection;
+    in-out property <int> tool-mode: 0;
+    in-out property <int> highlight-color: 0;
+    in-out property <bool> selection-active: false;
+    in-out property <bool> has-right-page: false;
+
+    // Explicit per-page rotation picker.
+    in-out property <bool> show-rotate-menu: false;
+    in-out property <bool> can-rotate-left: false;
+    in-out property <bool> can-rotate-right: false;
+    in-out property <string> rotate-left-label: "Left page";
+    in-out property <string> rotate-right-label: "Right page";
+    in-out property <int> rotate-left-deg: 0;
+    in-out property <int> rotate-right-deg: 0;
+
+    // Welcome tool catalog and placeholder template pages.
+    in-out property <[ToolItem]> tools;
+    in-out property <bool> tool-page-open: false;
+    in-out property <string> tool-page-title: "";
+    in-out property <string> tool-page-category: "";
+    in-out property <string> tool-page-description: "";
+    in-out property <[string]> tool-page-features;
+
     // About dialog + app metadata.
     in-out property <bool> show-about: false;
     in-out property <string> app-version: "0.1.0";
@@ -1217,6 +1267,7 @@ export component MainWindow inherits Window {
     in-out property <bool> show-dock-menu: false;
 
     // Zoom panning: hold Space to grab and drag the zoomed book.
+    property <bool> selecting: false;
     property <bool> space-held: false;
     property <bool> pan-dragging: false;
     property <length> pan-x: 0px;
@@ -1260,6 +1311,17 @@ export component MainWindow inherits Window {
     callback zoom-reset();
     callback rotate-left();
     callback rotate-right();
+    callback rotate-page(int, bool);
+    callback set-tool(int);
+    callback highlight-color-changed(int);
+    callback selection-begin(int, float, float);
+    callback selection-update(int, float, float);
+    callback selection-end();
+    callback copy-selection();
+    callback highlight-selection();
+    callback clear-selection();
+    callback tool-clicked(int);
+    callback tool-page-close();
     callback toggle-fullscreen();
     callback toggle-sound();
     callback escape-pressed();
@@ -1338,14 +1400,24 @@ export component MainWindow inherits Window {
             }
             MenuSeparator { }
             MenuItem {
-                title: "Rotate Page Left";
-                enabled: !root.welcome && !root.flipping && !root.at-cover && !root.at-back-cover;
-                activated => { root.rotate-left(); }
+                title: root.spread ? "Rotate Left Page ↺" : "Rotate Page ↺";
+                enabled: !root.welcome && !root.flipping && root.can-rotate-left;
+                activated => { root.rotate-page(0, false); }
             }
             MenuItem {
-                title: "Rotate Page Right";
-                enabled: !root.welcome && !root.flipping && !root.at-cover && !root.at-back-cover;
-                activated => { root.rotate-right(); }
+                title: root.spread ? "Rotate Left Page ↻" : "Rotate Page ↻";
+                enabled: !root.welcome && !root.flipping && root.can-rotate-left;
+                activated => { root.rotate-page(0, true); }
+            }
+            MenuItem {
+                title: "Rotate Right Page ↺";
+                enabled: !root.welcome && !root.flipping && root.can-rotate-right;
+                activated => { root.rotate-page(1, false); }
+            }
+            MenuItem {
+                title: "Rotate Right Page ↻";
+                enabled: !root.welcome && !root.flipping && root.can-rotate-right;
+                activated => { root.rotate-page(1, true); }
             }
             MenuSeparator { }
             MenuItem {
@@ -1421,27 +1493,53 @@ export component MainWindow inherits Window {
                     root.show-about = false;
                     return accept;
                 }
+                if (root.show-rotate-menu) {
+                    root.show-rotate-menu = false;
+                    return accept;
+                }
                 if (root.show-dock-menu) {
                     root.show-dock-menu = false;
+                    return accept;
+                }
+                if (root.tool-page-open) {
+                    root.tool-page-close();
                     return accept;
                 }
                 if (root.search-open) {
                     root.search-close();
                     return accept;
                 }
+                if (root.selection-active) {
+                    root.clear-selection();
+                    return accept;
+                }
                 root.escape-pressed();
                 return accept;
+            }
+            if ((event.text == "c" || event.text == "C") && event.modifiers.control) {
+                if (root.selection-active && !root.welcome) {
+                    root.copy-selection();
+                    return accept;
+                }
             }
             if ((event.text == "f" || event.text == "F") && event.modifiers.control) {
                 root.search-open-requested();
                 return accept;
             }
             if (event.text == "[" && event.modifiers.control) {
-                root.rotate-left();
+                if (event.modifiers.shift) {
+                    root.rotate-page(1, false);
+                } else {
+                    root.rotate-left();
+                }
                 return accept;
             }
             if (event.text == "]" && event.modifiers.control) {
-                root.rotate-right();
+                if (event.modifiers.shift) {
+                    root.rotate-page(1, true);
+                } else {
+                    root.rotate-right();
+                }
                 return accept;
             }
             if ((event.text == "g" || event.text == "G") && event.modifiers.control) {
@@ -2416,6 +2514,65 @@ export component MainWindow inherits Window {
                                 }
                             }
 
+                            // Persisted text highlights and the active text
+                            // selection. Same normalized page coordinates, with
+                            // per-page extra rotation already applied by app.rs.
+                            if !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: 100%;
+                                height: 100%;
+                                background: transparent;
+
+                                for h[i] in root.left-saved-highlights : Rectangle {
+                                    x: page.unit-width * h.x;
+                                    y: page.height * h.y;
+                                    width: max(2px, page.unit-width * h.w);
+                                    height: max(2px, page.height * h.h);
+                                    border-radius: 2px;
+                                    background: h.kind == 0 ? #ffe05288 : (h.kind == 1 ? #72df907f : #ff95c680);
+                                    border-width: 1px;
+                                    border-color: h.kind == 0 ? #f5c542 : (h.kind == 1 ? #4fb96c : #e979ac);
+                                }
+
+                                for h[i] in root.left-selection : Rectangle {
+                                    x: page.unit-width * h.x;
+                                    y: page.height * h.y;
+                                    width: max(2px, page.unit-width * h.w);
+                                    height: max(2px, page.height * h.h);
+                                    border-radius: 2px;
+                                    background: #66b3ff66;
+                                    border-width: 1px;
+                                    border-color: #8cc8ffcc;
+                                }
+
+                                if root.open-spread && root.has-right-page : Rectangle {
+                                    background: transparent;
+
+                                    for h[i] in root.right-saved-highlights : Rectangle {
+                                        x: page.spine-x + page.right-width * h.x;
+                                        y: page.height * h.y;
+                                        width: max(2px, page.right-width * h.w);
+                                        height: max(2px, page.height * h.h);
+                                        border-radius: 2px;
+                                        background: h.kind == 0 ? #ffe05288 : (h.kind == 1 ? #72df907f : #ff95c680);
+                                        border-width: 1px;
+                                        border-color: h.kind == 0 ? #f5c542 : (h.kind == 1 ? #4fb96c : #e979ac);
+                                    }
+
+                                    for h[i] in root.right-selection : Rectangle {
+                                        x: page.spine-x + page.right-width * h.x;
+                                        y: page.height * h.y;
+                                        width: max(2px, page.right-width * h.w);
+                                        height: max(2px, page.height * h.h);
+                                        border-radius: 2px;
+                                        background: #66b3ff66;
+                                        border-width: 1px;
+                                        border-color: #8cc8ffcc;
+                                    }
+                                }
+                            }
+
                         }
 
                         // Closed hardcover presentation: separate rigid
@@ -2499,6 +2656,81 @@ export component MainWindow inherits Window {
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
                         }
+
+                        // Text selection/highlight drag surface. Only active
+                        // when Select or Highlight tool is armed, so normal
+                        // page-turn clicks and corners stay unchanged.
+                        if root.tool-mode != 0 && !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: 100%;
+                            height: 100%;
+                            background: transparent;
+
+                            select-left := TouchArea {
+                                x: 0px;
+                                y: 0px;
+                                width: page.unit-width;
+                                height: 100%;
+                                mouse-cursor: text;
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                        root.selecting = true;
+                                        root.selection-begin(
+                                            0,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                    } else if (event.kind == PointerEventKind.move && root.selecting) {
+                                        root.selection-update(
+                                            0,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                    } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.selecting) {
+                                        root.selection-update(
+                                            0,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                        root.selecting = false;
+                                        root.selection-end();
+                                    }
+                                }
+                            }
+
+                            if root.open-spread && root.has-right-page : TouchArea {
+                                x: page.spine-x;
+                                y: 0px;
+                                width: page.right-width;
+                                height: 100%;
+                                mouse-cursor: text;
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                        root.selecting = true;
+                                        root.selection-begin(
+                                            1,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                    } else if (event.kind == PointerEventKind.move && root.selecting) {
+                                        root.selection-update(
+                                            1,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                    } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.selecting) {
+                                        root.selection-update(
+                                            1,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                        root.selecting = false;
+                                        root.selection-end();
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // Slim page-stack strips behind/alongside the page area.
@@ -2533,6 +2765,99 @@ export component MainWindow inherits Window {
                         width: 2px;
                         height: page.height - 10px;
                         background: #8d8577;
+                    }
+                }
+
+                // Floating text-selection actions: copy, highlight, color
+                // swatches, and clear. Appears while a selection is active.
+                if root.selection-active && !root.welcome && !root.flipping : Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: 14px;
+                    width: 392px;
+                    height: 40px;
+                    border-radius: 10px;
+                    background: #171d26f2;
+                    border-width: 1px;
+                    border-color: #435269;
+                    drop-shadow-color: #000000a0;
+                    drop-shadow-blur: 18px;
+                    drop-shadow-offset-y: 6px;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        alignment: center;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: "Selection";
+                            color: #c7d1df;
+                            font-size: 11px;
+                            font-weight: 700;
+                        }
+
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: #ffe052;
+                            border-width: root.highlight-color == 0 ? 2px : 1px;
+                            border-color: root.highlight-color == 0 ? #ffffff : #8f7a2e;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.highlight-color-changed(0); }
+                            }
+                        }
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: #72df90;
+                            border-width: root.highlight-color == 1 ? 2px : 1px;
+                            border-color: root.highlight-color == 1 ? #ffffff : #3f7a4c;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.highlight-color-changed(1); }
+                            }
+                        }
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: #ff95c6;
+                            border-width: root.highlight-color == 2 ? 2px : 1px;
+                            border-color: root.highlight-color == 2 ? #ffffff : #8f4c68;
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.highlight-color-changed(2); }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 1px;
+                            height: 20px;
+                            background: #344052;
+                        }
+
+                        ToolButton {
+                            text: "Copy";
+                            width: 54px;
+                            height: 28px;
+                            clicked => { root.copy-selection(); }
+                        }
+                        ToolButton {
+                            text: "Highlight";
+                            width: 76px;
+                            height: 28px;
+                            clicked => { root.highlight-selection(); }
+                        }
+                        ToolButton {
+                            text: "Clear";
+                            width: 54px;
+                            height: 28px;
+                            clicked => { root.clear-selection(); }
+                        }
                     }
                 }
 
@@ -2740,6 +3065,39 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    // Text tools: drag-select/copy, highlight.
+                    ToolGroup {
+                        vertical: toolbar.vertical;
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M5 4 L19 12 L13 14 L10 20 Z";
+                            tip: root.tool-mode == 1
+                                ? "Select text tool (on) · Ctrl/Cmd+C copies"
+                                : "Select text tool (drag across page text)";
+                            active: root.tool-mode == 1;
+                            enabled: !root.welcome && !root.flipping;
+                            clicked => {
+                                root.set-tool(root.tool-mode == 1 ? 0 : 1);
+                                keys.focus();
+                            }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M4 20 L4 16 L14 6 L18 10 L8 20 Z M12.5 7.5 L16.5 11.5";
+                            tip: root.tool-mode == 2
+                                ? "Highlight tool (on) · drag text; click highlight to remove"
+                                : "Highlight tool (drag text to highlight)";
+                            active: root.tool-mode == 2;
+                            enabled: !root.welcome && !root.flipping;
+                            clicked => {
+                                root.set-tool(root.tool-mode == 2 ? 0 : 2);
+                                keys.focus();
+                            }
+                        }
+                    }
+
                     // View and window controls.
                     ToolGroup {
                         vertical: toolbar.vertical;
@@ -2747,17 +3105,13 @@ export component MainWindow inherits Window {
                         IconButton {
                             vertical: toolbar.vertical;
                             icon: "M1 4 L1 10 L7 10 M3.51 15 A9 9 0 1 0 5.64 5.64 L1 10";
-                            tip: "Rotate page left (Ctrl/⌘+[)";
-                            enabled: !root.welcome && !root.flipping && !root.at-cover && !root.at-back-cover;
-                            clicked => { root.rotate-left(); }
-                        }
-
-                        IconButton {
-                            vertical: toolbar.vertical;
-                            icon: "M23 4 L23 10 L17 10 M20.49 15 A9 9 0 1 1 18.36 5.64 L23 10";
-                            tip: "Rotate page right (Ctrl/⌘+])";
-                            enabled: !root.welcome && !root.flipping && !root.at-cover && !root.at-back-cover;
-                            clicked => { root.rotate-right(); }
+                            tip: "Rotate a page individually (menu; Ctrl/⌘+[ / ] for current page)";
+                            active: root.show-rotate-menu;
+                            enabled: !root.welcome && !root.flipping && (root.can-rotate-left || root.can-rotate-right);
+                            clicked => {
+                                root.show-rotate-menu = !root.show-rotate-menu;
+                                root.show-dock-menu = false;
+                            }
                         }
 
                         IconButton {
@@ -2785,7 +3139,10 @@ export component MainWindow inherits Window {
                             icon: "M3 4 L21 4 L21 20 L3 20 Z M3 9 L21 9 M6 6.5 L9 6.5";
                             tip: "Toolbar position";
                             active: root.show-dock-menu;
-                            clicked => { root.show-dock-menu = !root.show-dock-menu; }
+                            clicked => {
+                                root.show-dock-menu = !root.show-dock-menu;
+                                root.show-rotate-menu = false;
+                            }
                         }
 
                         IconButton {
@@ -3077,6 +3434,135 @@ export component MainWindow inherits Window {
             }
 
             // ---------------------------------------------------------------
+            // Explicit per-page rotation picker
+            // ---------------------------------------------------------------
+            if root.show-rotate-menu && !root.welcome : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                background: #00000078;
+
+                TouchArea {
+                    clicked => {
+                        root.show-rotate-menu = false;
+                        keys.focus();
+                    }
+                }
+
+                Rectangle {
+                    width: min(410px, parent.width - 40px);
+                    height: root.can-rotate-right ? 318px : 248px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 12px;
+                    background: #1b2028f7;
+                    border-width: 1px;
+                    border-color: #3a4350;
+                    drop-shadow-color: #000000b0;
+                    drop-shadow-blur: 28px;
+                    drop-shadow-offset-y: 10px;
+
+                    TouchArea { }
+
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+
+                        Text {
+                            text: "Rotate a page";
+                            color: #e8ecf3;
+                            font-size: 15px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Choose exactly which visible page to rotate. Each page keeps its own rotation.";
+                            color: #8f97a5;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+
+                        Text {
+                            text: root.rotate-left-label;
+                            color: #d9e3ef;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            ToolButton {
+                                text: "Rotate left ↺";
+                                width: 174px;
+                                height: 32px;
+                                enabled: root.can-rotate-left;
+                                clicked => {
+                                    root.rotate-page(0, false);
+                                    root.show-rotate-menu = false;
+                                    keys.focus();
+                                }
+                            }
+                            ToolButton {
+                                text: "Rotate right ↻";
+                                width: 174px;
+                                height: 32px;
+                                enabled: root.can-rotate-left;
+                                clicked => {
+                                    root.rotate-page(0, true);
+                                    root.show-rotate-menu = false;
+                                    keys.focus();
+                                }
+                            }
+                        }
+
+                        if root.can-rotate-right : Text {
+                            text: root.rotate-right-label;
+                            color: #d9e3ef;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+
+                        if root.can-rotate-right : HorizontalLayout {
+                            spacing: 8px;
+
+                            ToolButton {
+                                text: "Rotate left ↺";
+                                width: 174px;
+                                height: 32px;
+                                clicked => {
+                                    root.rotate-page(1, false);
+                                    root.show-rotate-menu = false;
+                                    keys.focus();
+                                }
+                            }
+                            ToolButton {
+                                text: "Rotate right ↻";
+                                width: 174px;
+                                height: 32px;
+                                clicked => {
+                                    root.rotate-page(1, true);
+                                    root.show-rotate-menu = false;
+                                    keys.focus();
+                                }
+                            }
+                        }
+
+                        ToolButton {
+                            text: "Close";
+                            width: 82px;
+                            height: 30px;
+                            clicked => {
+                                root.show-rotate-menu = false;
+                                keys.focus();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
             // Welcome / home page: tool launcher + recent documents
             // ---------------------------------------------------------------
             if root.welcome : Rectangle {
@@ -3135,7 +3621,7 @@ export component MainWindow inherits Window {
                                 font-weight: 700;
                             }
                             Text {
-                                text: "Native PDF flipbook reader";
+                                text: "From Sanskrit for 'book' · Native PDF flipbook reader";
                                 color: #9aa3b2;
                                 font-size: 12px;
                             }
@@ -3166,7 +3652,8 @@ export component MainWindow inherits Window {
                         spacing: 18px;
                         vertical-stretch: 1;
 
-                        // Tools list (future tools can load their own pages).
+                        // Tools launcher: ready reader plus placeholder
+                        // template pages for the broader PDF tool catalog.
                         Rectangle {
                             width: 306px;
                             vertical-stretch: 1;
@@ -3181,37 +3668,50 @@ export component MainWindow inherits Window {
                                 spacing: 8px;
                                 alignment: start;
 
-                                Text {
-                                    text: "Tools";
-                                    color: #c7d1df;
-                                    font-size: 12px;
-                                    font-weight: 700;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+
+                                    Text {
+                                        text: "Tools · \{root.tools.length}";
+                                        color: #c7d1df;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        background: transparent;
+                                    }
+                                    Text {
+                                        text: "Scroll · open templates";
+                                        color: #6e7888;
+                                        font-size: 10px;
+                                    }
                                 }
 
-                                ToolCard {
-                                    title: "Flipbook Reader";
-                                    description: "Open a PDF with realistic page turns.";
-                                    badge: "Ready";
-                                    primary: true;
-                                    clicked => { root.open-clicked(); }
-                                }
-                                ToolCard {
-                                    title: "Merge PDF";
-                                    description: "Combine PDFs into one file.";
-                                    badge: "Soon";
-                                    enabled: false;
-                                }
-                                ToolCard {
-                                    title: "Split PDF";
-                                    description: "Extract pages into new files.";
-                                    badge: "Soon";
-                                    enabled: false;
-                                }
-                                ToolCard {
-                                    title: "Compress PDF";
-                                    description: "Reduce file size for sharing.";
-                                    badge: "Soon";
-                                    enabled: false;
+                                tools-scroll := Flickable {
+                                    width: 100%;
+                                    vertical-stretch: 1;
+                                    content-width: self.width;
+                                    content-height: root.tools.length * 62px;
+                                    interactive: self.content-height > self.height;
+
+                                    for tool[idx] in root.tools : ToolCard {
+                                        y: idx * 62px;
+                                        width: tools-scroll.width;
+                                        height: 54px;
+                                        title: tool.title;
+                                        description: tool.description;
+                                        badge: tool.badge;
+                                        primary: tool.ready;
+                                        clicked => {
+                                            if (tool.ready) {
+                                                root.open-clicked();
+                                            } else {
+                                                root.tool-clicked(idx);
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -3262,6 +3762,149 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+
+                // Template/placeholder page for upcoming PDF tools.
+                if root.tool-page-open : Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    background: @linear-gradient(160deg, #1b1f27 0%, #12151b 55%, #0a0c10 100%);
+                    clip: true;
+
+                    VerticalLayout {
+                        padding-left: 34px;
+                        padding-right: 34px;
+                        padding-top: 24px;
+                        padding-bottom: 22px;
+                        spacing: 14px;
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+
+                            ToolButton {
+                                text: "← Back";
+                                width: 82px;
+                                height: 34px;
+                                clicked => { root.tool-page-close(); }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                background: transparent;
+                            }
+
+                            Rectangle {
+                                width: 132px;
+                                height: 24px;
+                                border-radius: 12px;
+                                background: #2b2418;
+                                border-width: 1px;
+                                border-color: #5e4a27;
+
+                                Text {
+                                    text: "Template placeholder";
+                                    color: #e2bf7d;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            ToolButton {
+                                text: "Open PDF…";
+                                primary: true;
+                                width: 114px;
+                                height: 34px;
+                                clicked => { root.open-clicked(); }
+                            }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            border-radius: 16px;
+                            background: #151a22ee;
+                            border-width: 1px;
+                            border-color: #2e3643;
+                            clip: true;
+
+                            VerticalLayout {
+                                padding-left: 28px;
+                                padding-right: 28px;
+                                padding-top: 26px;
+                                padding-bottom: 26px;
+                                spacing: 12px;
+                                alignment: start;
+
+                                Text {
+                                    text: root.tool-page-category;
+                                    color: #c9a45c;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                }
+
+                                Text {
+                                    text: root.tool-page-title;
+                                    color: #f4ede1;
+                                    font-size: 30px;
+                                    font-weight: 700;
+                                }
+
+                                Text {
+                                    text: root.tool-page-description;
+                                    color: #a6b1c1;
+                                    font-size: 14px;
+                                    wrap: word-wrap;
+                                }
+
+                                Rectangle {
+                                    height: 1px;
+                                    width: 100%;
+                                    background: #2c3644;
+                                }
+
+                                Text {
+                                    text: "Planned capabilities";
+                                    color: #d9e2ee;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+
+                                for feature[idx] in root.tool-page-features : Text {
+                                    text: "•  \{feature}";
+                                    color: #9aa7b8;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+
+                                Rectangle {
+                                    vertical-stretch: 1;
+                                    background: transparent;
+                                }
+
+                                Rectangle {
+                                    border-radius: 10px;
+                                    background: #1c2531;
+                                    border-width: 1px;
+                                    border-color: #334255;
+
+                                    VerticalLayout {
+                                        padding: 14px;
+
+                                        Text {
+                                            text: "This is a template page placeholder. Its planned controls and capabilities are shown for preview; functionality will be added in a later update.";
+                                            color: #8f9eb0;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // ---------------------------------------------------------------
@@ -3282,8 +3925,8 @@ export component MainWindow inherits Window {
                 }
 
                 Rectangle {
-                    width: min(600px, parent.width - 48px);
-                    height: min(486px, parent.height - 32px);
+                    width: min(620px, parent.width - 48px);
+                    height: min(520px, parent.height - 32px);
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     border-radius: 16px;
@@ -3375,7 +4018,7 @@ export component MainWindow inherits Window {
                                 }
 
                                 Text {
-                                    text: "A native-first PDF flipbook reader with a hardcover book feel, spread view, keyboard navigation, and full-document search.";
+                                    text: "Pustaka — from the Sanskrit term for a book or library — is a native-first PDF flipbook reader with a hardcover book feel, spread view, text selection/copy, highlights, per-page rotation, and full-document search.";
                                     color: #9aa7b8;
                                     font-size: 11px;
                                     wrap: word-wrap;
@@ -3445,7 +4088,8 @@ export component MainWindow inherits Window {
                                 ShortcutRow { keys: "← / PageUp"; action: "Previous page"; }
                                 ShortcutRow { keys: "→ / PageDown"; action: "Next page"; }
                                 ShortcutRow { keys: "↑ / ↓"; action: "Zoom in / out"; }
-                                ShortcutRow { keys: "Ctrl/⌘ [ / ]"; action: "Rotate page left / right"; }
+                                ShortcutRow { keys: "Ctrl/⌘ [ / ]"; action: "Rotate current/left page left / right"; }
+                                ShortcutRow { keys: "Ctrl/⌘ ⇧ [ / ]"; action: "Rotate right page left / right"; }
                                 ShortcutRow { keys: "Space"; action: "Next page (hold+drag pans when zoomed)"; }
                             }
 
@@ -3453,6 +4097,7 @@ export component MainWindow inherits Window {
                                 horizontal-stretch: 1;
                                 spacing: 3px;
 
+                                ShortcutRow { keys: "Ctrl/⌘ C"; action: "Copy selected text"; }
                                 ShortcutRow { keys: "+ / − / 0"; action: "Zoom in / out / fit"; }
                                 ShortcutRow { keys: "F11 / F"; action: "Toggle fullscreen"; }
                                 ShortcutRow { keys: "M"; action: "Mute page-turn sound"; }

@@ -83,6 +83,25 @@ fn search_on_demo_document_is_empty_but_validates_handle() {
 }
 
 #[test]
+fn demo_page_text_is_empty_but_validates_pages() {
+    let mut engine = demo_engine(3);
+    let handle = engine.open(&demo_source()).unwrap();
+    let text = engine.page_text(handle, 0).expect("demo page text");
+    assert!(text.is_empty());
+
+    let err = engine
+        .page_text(handle, 3)
+        .expect_err("out-of-range demo page");
+    assert_eq!(
+        err,
+        PustakaError::PageOutOfRange {
+            page_index: 3,
+            page_count: 3
+        }
+    );
+}
+
+#[test]
 fn closing_removes_document() {
     let mut engine = demo_engine(3);
     let handle = engine.open(&demo_source()).unwrap();

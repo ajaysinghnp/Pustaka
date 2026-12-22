@@ -1,17 +1,23 @@
 //! Desktop platform adapters.
 //!
 //! These modules own OS concerns (native dialogs, app data locations, recent
-//! files, preference persistence, sound playback) behind small interfaces
-//! consumed by the desktop app shell.
+//! files, preference/position/highlight persistence, clipboard access, sound
+//! playback) behind small interfaces consumed by the desktop app shell.
 
 pub mod audio;
+pub mod clipboard;
 pub mod dialogs;
+pub mod highlights;
 pub mod paths;
+pub mod reading_positions;
 pub mod recent;
 pub mod settings;
 
 pub use audio::PageTurnSound;
+pub use clipboard::{SystemClipboard, TextClipboard};
 pub use dialogs::{FileDialog, RfdFileDialog};
+pub use highlights::HighlightStore;
 pub use paths::AppPaths;
+pub use reading_positions::{ReadingPosition, ReadingPositions};
 pub use recent::RecentFiles;
 pub use settings::Preferences;

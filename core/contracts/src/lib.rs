@@ -161,6 +161,210 @@ pub struct SearchMatch {
     pub rects: Vec<NormalizedRect>,
 }
 
+/// A half-open range of character indices on one page (`end` is exclusive).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TextRange {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl TextRange {
+    /// Build a range from two character indices, ordering them automatically.
+    pub fn new(start: usize, end: usize) -> Self {
+        if start <= end {
+            Self { start, end }
+        } else {
+            Self {
+                start: end,
+                end: start,
+            }
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.start >= self.end
+    }
+
+    pub fn len(&self) -> usize {
+        self.end.saturating_sub(self.start)
+    }
+
+    /// Clamp the range to a page with `char_count` characters.
+    pub fn clamped(&self, char_count: usize) -> Self {
+        Self {
+            start: self.start.min(char_count),
+            end: self.end.min(char_count),
+        }
+    }
+}
+
+/// One extractable character and its display-normalized bounding box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageTextChar {
+    pub ch: char,
+    /// Bounding box in display-normalized coordinates after the page's
+    /// intrinsic rotation has been applied (before shell-side extra rotation).
+    /// A zero-area rect marks a control character such as a line break.
+    pub rect: NormalizedRect,
+}
+
+/// Extractable text for one page, in reading order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PageText {
+    pub chars: Vec<PageTextChar>,
+}
+
+impl PageText {
+    pub fn char_count(&self) -> usize {
+        self.chars.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.chars.is_empty()
+    }
+
+    /// Plain text for the whole page.
+    pub fn text(&self) -> String {
+        self.selection_text(TextRange {
+            start: 0,
+            end: self.chars.len(),
+        })
+    }
+
+    /// Plain text for a character range, normalizing PDF line endings.
+    pub fn selection_text(&self, range: TextRange) -> String {
+        let range = range.clamped(self.chars.len());
+        let raw: String = self.chars[range.start..range.end]
+            .iter()
+            .map(|item| item.ch)
+            .collect();
+        raw.replace("\r\n", "\n").replace('\r', "\n")
+    }
+
+    /// Highlight rectangles for a character range, merged into line-like
+    /// boxes so selection overlays read as continuous bands.
+    pub fn selection_rects(&self, range: TextRange) -> Vec<NormalizedRect> {
+        let range = range.clamped(self.chars.len());
+        let mut rects: Vec<NormalizedRect> = Vec::new();
+        for item in &self.chars[range.start..range.end] {
+            let next = item.rect;
+            if next.width <= 0.0 || next.height <= 0.0 {
+                continue;
+            }
+            if let Some(last) = rects.last_mut() {
+                if boxes_share_line(*last, next) {
+                    let x0 = last.x.min(next.x);
+                    let y0 = last.y.min(next.y);
+                    let x1 = (last.x + last.width).max(next.x + next.width);
+                    let y1 = (last.y + last.height).max(next.y + next.height);
+                    *last = NormalizedRect {
+                        x: x0,
+                        y: y0,
+                        width: x1 - x0,
+                        height: y1 - y0,
+                    };
+                    continue;
+                }
+            }
+            rects.push(next);
+        }
+        rects
+    }
+
+    /// Find the caret boundary (character insertion index) nearest to a
+    /// display-normalized point in intrinsic-rotated page space.
+    pub fn caret_index_at(&self, x: f32, y: f32) -> usize {
+        let mut best: Option<(usize, f32, bool)> = None;
+        for (index, item) in self.chars.iter().enumerate() {
+            let rect = item.rect;
+            if rect.width <= 0.0 || rect.height <= 0.0 {
+                continue;
+            }
+            let nearest_x = x.clamp(rect.x, rect.x + rect.width);
+            let nearest_y = y.clamp(rect.y, rect.y + rect.height);
+            let dx = nearest_x - x;
+            let dy = nearest_y - y;
+            let distance = dx * dx + dy * dy;
+            let after = if rect.height > rect.width * 1.8 {
+                y > rect.y + rect.height * 0.5
+            } else {
+                x > rect.x + rect.width * 0.5
+            };
+            if best.is_none_or(|(_, best_distance, _)| distance < best_distance) {
+                best = Some((index, distance, after));
+            }
+        }
+        match best {
+            Some((index, _, after)) => {
+                if after {
+                    (index + 1).min(self.chars.len())
+                } else {
+                    index
+                }
+            }
+            None => 0,
+        }
+    }
+}
+
+fn boxes_share_line(a: NormalizedRect, b: NormalizedRect) -> bool {
+    let a_x1 = a.x + a.width;
+    let a_y1 = a.y + a.height;
+    let b_x1 = b.x + b.width;
+    let b_y1 = b.y + b.height;
+
+    let vertical_overlap = a_y1.min(b_y1) - a.y.max(b.y);
+    let horizontal_overlap = a_x1.min(b_x1) - a.x.max(b.x);
+    let horizontal_gap = (a.x.max(b.x) - a_x1.min(b_x1)).max(0.0);
+    let vertical_gap = (a.y.max(b.y) - a_y1.min(b_y1)).max(0.0);
+
+    let tall_a = a.height > a.width * 1.5;
+    let tall_b = b.height > b.width * 1.5;
+    let same_horizontal_line = vertical_overlap > 0.5 * a.height.min(b.height)
+        && horizontal_gap <= a.height.max(b.height) * 1.1;
+    let same_vertical_line = tall_a
+        && tall_b
+        && horizontal_overlap > 0.5 * a.width.min(b.width)
+        && vertical_gap <= a.width.max(b.width) * 1.1;
+    same_horizontal_line || same_vertical_line
+}
+
+/// Supported highlight colors for text annotations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HighlightColor {
+    #[default]
+    Yellow,
+    Green,
+    Pink,
+}
+
+impl HighlightColor {
+    pub fn as_key(self) -> &'static str {
+        match self {
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Pink => "pink",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key.trim() {
+            "yellow" => Some(Self::Yellow),
+            "green" => Some(Self::Green),
+            "pink" => Some(Self::Pink),
+            _ => None,
+        }
+    }
+}
+
+/// A persisted highlight annotation on a page's extracted text range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextHighlight {
+    pub page_index: PageIndex,
+    pub range: TextRange,
+    pub color: HighlightColor,
+}
+
 /// How pages are displayed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ViewMode {
@@ -304,6 +508,7 @@ pub enum PustakaError {
     },
     RenderFailed(String),
     SearchFailed(String),
+    TextExtractionFailed(String),
     OutlineUnavailable,
     Unsupported(String),
     Io(String),
@@ -327,6 +532,7 @@ impl std::fmt::Display for PustakaError {
             ),
             Self::RenderFailed(msg) => write!(f, "render failed: {msg}"),
             Self::SearchFailed(msg) => write!(f, "search failed: {msg}"),
+            Self::TextExtractionFailed(msg) => write!(f, "text extraction failed: {msg}"),
             Self::OutlineUnavailable => write!(f, "document has no outline"),
             Self::Unsupported(msg) => write!(f, "unsupported: {msg}"),
             Self::Io(msg) => write!(f, "io error: {msg}"),
@@ -364,6 +570,13 @@ pub trait DocumentEngine {
         query: &str,
         options: &SearchOptions,
     ) -> Result<Vec<SearchMatch>, PustakaError>;
+    /// Extract page text with per-character normalized geometry for text
+    /// selection/copy and annotation overlays.
+    fn page_text(
+        &self,
+        handle: DocumentHandle,
+        page_index: PageIndex,
+    ) -> Result<PageText, PustakaError>;
     fn render_page(
         &mut self,
         handle: DocumentHandle,
@@ -431,5 +644,95 @@ mod tests {
         assert!((left.x - 0.2).abs() < 1e-6);
         assert!((left.y - 0.6).abs() < 1e-6);
         assert_eq!(rect.rotated_clockwise(360), rect);
+    }
+
+    fn test_page_text() -> PageText {
+        let mut chars = Vec::new();
+        for (index, ch) in "Hello\r\nWorld".chars().enumerate() {
+            let rect = match index {
+                0 => NormalizedRect {
+                    x: 0.10,
+                    y: 0.10,
+                    width: 0.05,
+                    height: 0.05,
+                },
+                1 => NormalizedRect {
+                    x: 0.15,
+                    y: 0.10,
+                    width: 0.05,
+                    height: 0.05,
+                },
+                2 => NormalizedRect {
+                    x: 0.20,
+                    y: 0.10,
+                    width: 0.05,
+                    height: 0.05,
+                },
+                3 => NormalizedRect {
+                    x: 0.25,
+                    y: 0.10,
+                    width: 0.05,
+                    height: 0.05,
+                },
+                4 => NormalizedRect {
+                    x: 0.30,
+                    y: 0.10,
+                    width: 0.05,
+                    height: 0.05,
+                },
+                5 | 6 => NormalizedRect::default(),
+                7 => NormalizedRect {
+                    x: 0.10,
+                    y: 0.20,
+                    width: 0.05,
+                    height: 0.05,
+                },
+                8 => NormalizedRect {
+                    x: 0.15,
+                    y: 0.20,
+                    width: 0.05,
+                    height: 0.05,
+                },
+                9 => NormalizedRect {
+                    x: 0.20,
+                    y: 0.20,
+                    width: 0.05,
+                    height: 0.05,
+                },
+                _ => NormalizedRect::default(),
+            };
+            chars.push(PageTextChar { ch, rect });
+        }
+        PageText { chars }
+    }
+
+    #[test]
+    fn page_text_selection_text_normalizes_line_endings() {
+        let text = test_page_text();
+        assert_eq!(text.text(), "Hello\nWorld");
+        let range = TextRange::new(8, 2);
+        assert_eq!(range, TextRange { start: 2, end: 8 });
+        assert_eq!(text.selection_text(range), "llo\nW");
+        assert_eq!(text.selection_text(TextRange::new(90, 99)), "");
+    }
+
+    #[test]
+    fn page_text_selection_rects_merge_lines_not_separate_lines() {
+        let text = test_page_text();
+        let rects = text.selection_rects(TextRange::new(0, 10));
+        assert_eq!(rects.len(), 2, "expected one box per line, got {rects:?}");
+        assert!((rects[0].x - 0.10).abs() < 1e-6);
+        assert!((rects[0].width - 0.25).abs() < 1e-6);
+        assert!((rects[1].y - 0.20).abs() < 1e-6);
+        assert!((rects[1].width - 0.15).abs() < 1e-6);
+    }
+
+    #[test]
+    fn page_text_caret_index_uses_character_center() {
+        let text = test_page_text();
+        // Within the first "H" box, left half inserts before it, right half after.
+        assert_eq!(text.caret_index_at(0.11, 0.12), 0);
+        assert_eq!(text.caret_index_at(0.14, 0.12), 1);
+        assert_eq!(text.caret_index_at(0.23, 0.22), 10);
     }
 }

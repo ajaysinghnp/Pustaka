@@ -418,3 +418,90 @@ fn search_supports_multiple_matches_whole_words_and_snippets() {
         .expect("whitespace query is a no-op")
         .is_empty());
 }
+
+#[test]
+fn extracts_page_text_with_normalized_character_rects() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let handle = engine
+        .open(&DocumentSource::Path(fixture_path()))
+        .expect("fixture opens");
+
+    let text = engine.page_text(handle, 0).expect("page text extracts");
+    assert!(!text.is_empty());
+    let full = text.text();
+    assert!(
+        full.contains("Pustaka"),
+        "expected title text in extracted page text: {full:?}"
+    );
+
+    let position = full.find("Pustaka").expect("title text present");
+    let start = full[..position].chars().count();
+    let range = pustaka_contract::TextRange::new(start, start + "Pustaka".len());
+    assert_eq!(text.selection_text(range), "Pustaka");
+    let rects = text.selection_rects(range);
+    assert!(!rects.is_empty());
+    for rect in rects {
+        assert!(rect.x >= 0.0 && rect.y >= 0.0);
+        assert!(rect.width > 0.0 && rect.height > 0.0);
+        assert!(rect.x + rect.width <= 1.0001);
+        assert!(rect.y + rect.height <= 1.0001);
+    }
+}
+
+#[test]
+fn page_text_character_rects_follow_intrinsic_rotation() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let rotated =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shared/fixtures/rotated_text.pdf");
+    let handle = engine
+        .open(&DocumentSource::Path(rotated))
+        .expect("rotated text fixture opens");
+
+    let text = engine.page_text(handle, 0).expect("rotated text extracts");
+    assert!(!text.is_empty());
+    assert!(text.text().contains("Rotated Text"));
+
+    let rects: Vec<_> = text
+        .chars
+        .iter()
+        .filter(|item| item.rect.width > 0.0 && item.rect.height > 0.0)
+        .map(|item| item.rect)
+        .collect();
+    assert!(!rects.is_empty());
+    assert!(
+        rects.iter().any(|rect| rect.x < 0.35 && rect.y < 0.35),
+        "expected rotated text near top-left, got {rects:?}"
+    );
+    // Dragging across the page text lands on nearby characters.
+    let caret = text.caret_index_at(0.15, 0.15);
+    assert!(caret <= text.char_count());
+}
+
+#[test]
+fn page_text_validates_handles_and_page_range() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let handle = engine
+        .open(&DocumentSource::Path(fixture_path()))
+        .expect("fixture opens");
+    let err = engine
+        .page_text(handle, 12)
+        .expect_err("out-of-range page text rejected");
+    assert_eq!(
+        err,
+        PustakaError::PageOutOfRange {
+            page_index: 12,
+            page_count: 12
+        }
+    );
+    engine.close(handle).expect("close succeeds");
+    let err = engine
+        .page_text(handle, 0)
+        .expect_err("closed handle rejected");
+    assert_eq!(err, PustakaError::DocumentNotFound(handle));
+}

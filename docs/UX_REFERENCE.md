@@ -28,10 +28,12 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
 ### Should-have (Phase 1.x)
 - Page-turn sound (on/off, persisted).
 - Recent files.
-- Reopen last document/page.
+- Reopen last document/page (desktop resumes each document's saved reading
+  position across restarts).
 - Text search with result highlights/navigation (desktop implemented).
-- Print.
-- Rotate view (per-page left/right rotation implemented).
+- Text selection/copy and persistent text highlighting (desktop implemented).
+- Print (welcome template page placeholder present).
+- Rotate view (explicit individual per-page rotation picker implemented).
 - Dark/light UI theme.
 - Smooth inertial feel / polished flip shadow/curl.
 
@@ -83,17 +85,29 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   and **Help** (Keyboard Shortcuts, About Pustaka), complementing toolbar,
   keyboard, and page-area controls.
 - The toolbar is organized into compact grouped pills of icon-only controls
-  (primary actions, page navigation, zoom, and view/window controls including
-  rotate left/right) with hover tooltips naming each action and shortcut. It
-  adapts at narrower widths and keeps all top/left/right/bottom/floating dock
-  positions; the default is the left vertical dock, which preserves vertical
-  space for a larger book scale and keeps the right edge clear for search.
-- Per-page rotation: rotate left/right applies ±90° to the currently visible
-  page (both pages in a spread), stored per page so each page keeps its own
-  orientation while navigating. Toolbar buttons, **View** menu entries, and
-  `Ctrl/Cmd+[` / `Ctrl/Cmd+]` are available; search highlights rotate with
-  their page. An odd final spread page leaves a paper-white blank half matching
-  PDF paper rather than a dark background.
+  (primary actions, page navigation, zoom, text tools, and view/window controls
+  including the rotate picker) with hover tooltips naming each action and
+  shortcut. It adapts at narrower widths and keeps all
+  top/left/right/bottom/floating dock positions; the default is the left
+  vertical dock, which preserves vertical space for a larger book scale and
+  keeps the right edge clear for search.
+- Explicit per-page rotation: the rotate toolbar button opens a picker listing
+  the visible page(s) separately (left and right page in a spread) with
+  rotate-left/right actions for each, so pages can be rotated individually.
+  Rotation is stored per page so each page keeps its own orientation while
+  navigating. **View** menu entries mirror the picker; `Ctrl/Cmd+[` /
+  `Ctrl/Cmd+]` rotate the current/left page and `Ctrl/Cmd+Shift+[` /
+  `Ctrl/Cmd+Shift+]` rotate the right page. Search highlights, saved highlights,
+  and selections rotate with their page. An odd final spread page leaves a
+  paper-white blank half matching PDF paper rather than a dark background.
+- Text selection/copy and highlighting: the toolbar Select tool switches page
+  drags to text selection (blue overlay) with a floating action bar for Copy,
+  Highlight, Clear, and yellow/green/pink color swatches (`Ctrl/Cmd+C` copies,
+  `Esc` clears). The Highlight tool drags text directly into a color highlight;
+  clicking an existing highlight removes it. Highlights persist per document
+  and follow page rotation.
+- Resume: each document's last stable location (spread/page/cover) is saved and
+  restored on reopen, including after restarting the app.
 - Zoom panning: when zoomed in, holding Space changes the stage cursor to a
   grab hand; dragging pans the book within its scaled bounds (grabbing cursor
   while dragging). Releasing Space restores the normal cursor. When not zoomed,
@@ -108,11 +122,13 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   app version, license, repository, credits, and keyboard shortcuts.
 - Keyboard zoom: `↑` zooms in, `↓` zooms out (alongside `+`/`-`/`0`), while
   `←`/`→`, PageUp/PageDown, Space, and Home/End keep page navigation.
-- The initial screen is a welcome/home page with a tools list (Flipbook Reader
-  ready now; future PDF tools load their own separate pages) and recent
-  documents. The built-in sample PDF is always the first recent entry; clicking
-  any recent entry or **Open PDF** opens the document. **File > Home** returns
-  to this page.
+- The initial screen is a welcome/home page with a scrollable tools list
+  (Flipbook Reader ready now; common PDF tools such as Merge, Split, Compress,
+  OCR/Scan, Organize Pages, Convert, Extract Text, Print, Protect, Sign & Fill,
+  Redact, Watermark, and Page Numbers open prepared template/placeholder pages
+  with planned capabilities) and recent documents. The built-in sample PDF is
+  always the first recent entry; clicking any recent entry or **Open PDF** opens
+  the document. **File > Home** returns to this page.
 
 ## UX principles
 

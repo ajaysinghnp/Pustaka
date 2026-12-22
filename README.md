@@ -1,6 +1,6 @@
 # Pustaka
 
-Pustaka (Indonesian for "library") is a cross-platform, native-first PDF flipbook reader.
+Pustaka is a cross-platform, native-first PDF flipbook reader. The name comes from Sanskrit *pustaka* ("book" or "library"), and is also used in Indonesian.
 
 The goal is to deliver a complete "book reading" experience on digital devices: realistic page-turning, comfortable reading controls, and an installable native app feel (not a browser-tab-only experience).
 
@@ -27,11 +27,15 @@ the first recent item; clicking it or any recent entry opens the document. Use
 **Open PDF** in the welcome page or the File menu to read local PDF files (loaded
 with PDFium). Documents open on a synthetic hardcover built from metadata
 (title, author, page count); all PDF pages, including the first and last, are
-inside the book. The desktop shell also includes document-wide text search with
-highlighted matches and snippets (`Ctrl/Cmd+F`), a grouped icon-only dockable
-toolbar (defaulting to a left vertical dock) with hover tooltips, per-page
-rotate left/right tools, hold-Space drag panning while zoomed, an
-About/shortcuts dialog, and `↑`/`↓` zoom shortcuts.
+inside the book. The reader remembers the last reading location per document
+and reopens there, including across restarts. The desktop shell also includes
+document-wide text search with highlighted matches and snippets (`Ctrl/Cmd+F`),
+drag text selection with copy (`Ctrl/Cmd+C`) and persistent yellow/green/pink
+highlights, an explicit per-page rotation picker, a grouped icon-only dockable
+toolbar (defaulting to a left vertical dock) with hover tooltips, hold-Space
+drag panning while zoomed, an About/shortcuts dialog, and `↑`/`↓` zoom
+shortcuts. The welcome page lists the ready Flipbook Reader plus placeholder
+template pages for common PDF tools.
 
 `libpdfium` is loaded dynamically at runtime. The app checks `PDFIUM_LIB_PATH`,
 then the executable directory, then the development `shared/vendor/pdfium/` folder.
@@ -78,7 +82,7 @@ See:
 │   ├── contracts/            # pustaka-contract: stable logical API
 │   └── engine/               # pustaka-engine: backend boundary, engine, session
 ├── platform/
-│   └── desktop/              # pustaka-platform-desktop: dialogs, paths, recents, sound, prefs
+│   └── desktop/              # pustaka-platform-desktop: dialogs, paths, recents, positions, highlights, clipboard, sound, prefs
 ├── apps/
 │   └── desktop/              # pustaka-desktop: Slint app shell
 ├── scripts/

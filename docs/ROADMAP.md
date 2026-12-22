@@ -59,22 +59,28 @@
 - [x] Page-turn sound with toolbar/`M` toggle and persisted preference.
 - [x] Welcome/home page with tools launcher and recent documents (built-in
   sample first; up to four saved recent files; **File > Home** returns to it).
+  Tools launcher lists Flipbook Reader (Ready) plus common PDF tools with
+  template/placeholder pages describing planned capabilities.
 - [ ] Thumbnail strip/panel.
 - [ ] TOC/outline panel (outline data already exposed by core).
 
 ### Milestone 4 — Desktop polish & packaging
 - [ ] Error handling and loading states.
-- [ ] Resume last page/document (recent file list is in place on the home page).
+- [x] Resume last page/document (reading positions persist per document and
+  restore across restarts; recent file list is on the home page).
 - [ ] App icon/branding.
 - [ ] Package/build for Windows/macOS/Linux.
 - [ ] Smoke test checklist per OS.
 
 ## Phase 1.x — Desktop enhancements
 - [x] Text search (document-wide search drawer, match case/whole word, counts, result snippets, page-jump navigation, and normalized highlight overlays).
-- [ ] Print.
+- [x] Text selection/copy (page text geometry in core, drag selection with caret hit-testing, floating selection actions, native clipboard copy, `Ctrl/Cmd+C`).
+- [x] Text highlighting (persistent yellow/green/pink highlight tool, click-to-remove, selection-bar highlight action, rotation-aware overlay rendering).
+- [x] Explicit individual page rotation picker (left/right pages separately; status/menu/keyboard parity).
+- [x] Welcome template/placeholder pages for common PDF tools (Merge, Split, Compress, OCR/Scan, Organize Pages, Convert, Extract Text, Print, Protect, Sign & Fill, Redact, Watermark, Page Numbers).
+- [ ] Print (placeholder template page present).
 - [x] Rotate view (per-page rotate left/right; document-wide view rotation remains a core action).
 - [ ] Dark/light theme.
-- [ ] Text selection/copy (if engine supports cleanly).
 - [ ] Accessibility pass.
 
 ## Phase 2 — Mobile

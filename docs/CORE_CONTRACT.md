@@ -102,7 +102,39 @@ Actions (initial):
   surface as `PustakaError::SearchFailed`. The in-memory demo backend validates
   the document handle and returns no matches.
 
-### 6. Events
+### Shell persistence note
+Reading positions and text highlights are platform-shell data, not core
+document state. Desktop stores them in the app data directory keyed by
+canonical document path (and a stable key for the bundled demo) and restores a
+position through `GoToPage` (plus `NextPage` for the synthetic back cover).
+Mobile/web shells should follow the same contract semantics.
+
+### 6. Page text, selection & highlights (Phase 1.x — desktop implementation)
+- `page_text(handle, page_index) -> PageText`
+- `PageText`: ordered `chars: PageTextChar[]`
+  - `PageTextChar { ch: char, rect: NormalizedRect }` — `rect` is the character
+    bounding box in display-normalized top-left coordinates after the page's
+    intrinsic rotation (before shell-side extra per-page rotation). Zero-area
+    rects mark control characters such as line breaks.
+  - `PageText::text()` returns the full page text with normalized `\n` line
+    endings.
+  - `PageText::selection_text(TextRange)` returns plain text for a half-open
+    character range.
+  - `PageText::selection_rects(TextRange)` returns merged line-like normalized
+    highlight/selection rectangles.
+  - `PageText::caret_index_at(x, y)` maps a normalized point to the nearest
+    character insertion index for drag selection.
+- `TextRange { start, end }` — half-open character indices on one page.
+- `HighlightColor` (`yellow`, `green`, `pink`) and
+  `TextHighlight { page_index, range, color }` — persisted annotation contract
+  type; shells own annotation storage and re-derive geometry from `page_text`
+  so highlights stay aligned with rotation/extraction updates.
+- Empty pages/extraction failures surface as `PustakaError::TextExtractionFailed`
+  (demo/empty pages return an empty `PageText`). Shells rotate normalized
+  selection/highlight rects with `NormalizedRect::rotated_clockwise` to match
+  extra per-page rotation.
+
+### 7. Events
 - `document_loaded`
 - `state_changed`
 - `page_rendered`

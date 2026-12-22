@@ -281,3 +281,81 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - While zoomed, Space no longer turns to the next page; users navigate with arrows/PageDown/buttons or zoom back to fit.
   - Keyboard focus must remain on the root focus scope for Space press/release to be observed; modal/dialog states suppress pan mode, and losing focus cancels it so the hand cursor cannot stick.
+
+## D-016 — Sanskrit naming origin and PDF tool template catalog
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** Product naming copy described Pustaka only as Indonesian, while the name is inherently inspired by Sanskrit (*pustaka* = book/library, also used in Indonesian). The welcome tools panel only exposed Merge/Split/Compress and could not preview the broader tool surface requested for later phases.
+- **Decision:**
+  - Update README/desktop docs, About/welcome copy, and requirements/UX references to describe the Sanskrit origin accurately without dropping the Indonesian use.
+  - Drive the welcome Tools panel from a `TOOL_CATALOG` in the shell: Flipbook Reader is Ready and opens the file picker; Merge, Split, Compress, OCR/Scan, Organize Pages, Convert PDF, Extract Text, Print, Protect/Unlock, Sign & Fill, Redact, Add Watermark, and Page Numbers are Soon placeholders.
+  - Clicking a Soon tool opens a generated template page showing category, description, planned capabilities, a placeholder notice, Back, and Open PDF actions. No placeholder pretends to perform PDF editing.
+- **Why:**
+  - Accurate origin wording matches the user's naming intent.
+  - Template pages make future tool destinations concrete without speculative backend work or extra dependencies.
+  - A single catalog keeps cards and placeholder pages in sync.
+- **Alternatives considered:**
+  - **Disabled tool cards only** — rejected; no template pages or planned-capability detail.
+  - **Scaffold separate tool apps now** — rejected for Phase 1; violates no speculative platform/core code.
+- **Consequences:**
+  - New tools should be added to `TOOL_CATALOG` first and then promoted from `ready: false` when implemented.
+
+## D-017 — Persisted reading positions and text highlights
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** Reopening a PDF previously always started on the synthetic front cover, losing the reader's place. Text highlights also need per-document persistence across restarts without mixing UI state into the portable session.
+- **Decision:**
+  - Add desktop platform stores `ReadingPositions` (`reading-positions.txt`) and `HighlightStore` (`highlights.txt`) in the app data directory, keyed by canonical document path (and a stable key for the bundled demo). Lines are tab-separated, deduplicated, capped, and tolerant of malformed entries.
+  - `ReadingPosition` records front cover, an interior page index (or spread start), or back cover. The shell saves the stable session position after navigation/refresh, before closing, on quit, and at app exit; reopening restores via `GoToPage` (plus `NextPage` for the back cover) and reports the resumed location.
+  - Highlights persist page index, character range (`TextRange`), and `HighlightColor`; geometry is re-derived from core page text at render time so highlights follow extraction/rotation.
+- **Why:**
+  - Keeps persistence in the platform adapter (`platform/desktop`) instead of polluting core session state or preferences.
+  - Character-range highlights are rotation-independent and portable to future shells.
+- **Alternatives considered:**
+  - **Store positions in `preferences.txt`** — rejected; document-keyed data is append/update-heavy and separate from user settings.
+  - **Store pixel rectangles** — rejected; breaks on zoom, rotation, and text re-extraction.
+- **Consequences:**
+  - Files can grow to bounded document/annotation caps; pruning entry order is most-recently-updated first.
+  - Highlights are per-device local annotations only (no PDF write-back or sync).
+
+## D-018 — Portable page text geometry, selection/copy, and text highlighting
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** Text selection/copy and highlighting require character-level geometry from PDFium while keeping PDF coordinate spaces out of Slint. Public Slint clipboard APIs were not sufficient for deterministic copy.
+- **Decision:**
+  - Extend the core contract with `DocumentEngine::page_text`, `PageText`, `PageTextChar`, `TextRange`, `TextHighlight`, and `HighlightColor`, plus `PustakaError::TextExtractionFailed`. `PdfBackend::page_text` follows the existing search coordinate normalization (`normalized_text_rect`) including intrinsic rotation; demo pages return empty text.
+  - `PageText` provides selection text (normalized line endings), merged line-like selection rects, and caret-index hit-testing for drag selection.
+  - Add a tiny `TextClipboard` platform trait with `SystemClipboard` backed by `arboard` (already present transitively via Slint's winit backend).
+  - Desktop adds Select and Highlight toolbar tools. Select mode drags blue selection overlays with a floating Copy/Highlight/Clear + color swatch bar; `Ctrl/Cmd+C` copies and `Esc` clears. Highlight mode drags text directly into the active color, clicking an existing highlight removes it, and saved/search highlights rotate with each page.
+- **Why:**
+  - Character geometry extends the existing contract cleanly for mobile/web shells.
+  - Deriving selection rects from character boxes handles multi-line selections without leaking PDF point coordinates.
+  - A tiny clipboard trait keeps OS clipboard access testable and swappable.
+- **Alternatives considered:**
+  - **Shell-side PDFium text extraction** — rejected; duplicates core/backend logic.
+  - **Slint-only clipboard calls** — rejected; no clean deterministic API for arbitrary plain text.
+  - **Selection across multiple pages** — deferred; current drag selection works within one page, matching the immediate feature need.
+- **Consequences:**
+  - OCR/image-only pages return empty text until OCR populates a text layer (future tool).
+  - Search and selection/highlight overlays now share the same rotation-aware normalized geometry pipeline.
+
+## D-019 — Explicit individual page rotation picker
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** D-014 rotated both visible pages together from the toolbar/keyboard, which fixed common uniform spreads but made single-page correction ambiguous—especially when only one page in a spread is sideways.
+- **Decision:**
+  - Supersede the desktop targeting portion of D-014: the toolbar rotate button opens an explicit "Rotate a page" picker listing the visible page(s) separately (left and right in a spread) with rotate-left/right actions for each and current angles.
+  - **View** menu exposes the same left/right page entries. `Ctrl/Cmd+[` / `Ctrl/Cmd+]` rotate the current/left page; `Ctrl/Cmd+Shift+[` / `Ctrl/Cmd+Shift+]` rotate the right page. Status messages name the specific rotated page.
+  - Each action dispatches `ReaderAction::RotatePage { page_index, clockwise }` for exactly one page; neighboring pages and their rotations/cache/aspects stay unchanged. The picker disables/omits right-page controls when no right page is visible or on synthetic covers.
+- **Why:**
+  - Explicit targeting removes the risk of rotating a correctly oriented facing page.
+  - Reuses the existing per-page session contract and rotation-aware cache/overlay pipeline.
+- **Alternatives considered:**
+  - **Keep spread-wide rotation with a modifier** — rejected; hidden modifier behavior is not explicit.
+  - **Per-page overlay buttons on every page** — deferred; picker plus menu/shortcuts keeps the book face unobstructed and toolbar compact.
+- **Consequences:**
+  - Tests assert single-page rotation leaves neighbors untouched; the picker adds a modal-style popover to the stage chrome.

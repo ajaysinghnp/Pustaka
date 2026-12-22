@@ -36,14 +36,28 @@ feature in `pdfium-render = "=0.9.7"`.
 
 ## What works now
 
-- **Welcome/home page** on launch: a tools launcher (Flipbook Reader enabled;
-  Merge/Split/Compress placeholders marked "Soon") plus a recent-documents list.
-  The built-in 12-page **demo document** from `shared/fixtures/demo.pdf` is
-  always the first recent item; up to four saved recent files follow. Clicking
-  any entry opens it.
+- **Welcome/home page** on launch: a scrollable tools launcher (Flipbook Reader
+  marked "Ready"; Merge, Split, Compress, OCR/Scan, Organize Pages, Convert
+  PDF, Extract Text, Print, Protect/Unlock, Sign & Fill, Redact, Add Watermark,
+  and Page Numbers marked "Soon") plus a recent-documents list. Each Soon tool
+  opens a template/placeholder page listing its planned capabilities (no
+  functionality yet). The built-in 12-page **demo document** from
+  `shared/fixtures/demo.pdf` is always the first recent item; up to four saved
+  recent files follow. Clicking any entry opens it.
 - **Open PDF** via native dialog; real local PDFs load through PDFium and are
   saved to recent files. **File > Home** closes the document and returns to the
   welcome page.
+- **Resume reading position**: the last stable location (front cover, spread,
+  page, or back cover) is saved per document and restored when the same PDF is
+  reopened, including across app restarts. Positions are stored by canonical
+  path in the app data directory.
+- **Text selection, copy, and highlighting**: arm the Select tool in the toolbar
+  and drag across page text for a blue selection; the floating selection bar
+  offers **Copy**, **Highlight**, **Clear**, and yellow/green/pink swatches
+  (`Ctrl/Cmd+C` copies too, `Esc` clears). The Highlight tool drags text into a
+  color highlight directly; clicking an existing highlight removes it. Saved
+  highlights persist per document, follow per-page rotation, and reuse PDFium
+  character geometry extracted through the core contract.
 - Metadata title/author and page count; encrypted PDFs report a password error.
 - Single-page / two-page spread auto layout (breakpoint 906 logical px).
 - Hardcover book shell with synthetic front and back covers built from
@@ -81,16 +95,19 @@ feature in `pdfium-render = "=0.9.7"`.
   page snippets with direct page jumps, and normalized yellow highlight
   overlays on visible pages (active match stronger; hidden during flips and
   synthetic covers). `Esc` closes search.
-- Modern grouped icon toolbar (primary actions, page navigation, zoom, and
-  view/window pills including rotate left/right) with hover tooltips showing
-  each action and its shortcut. Compact mode fits narrower windows; dockable at
-  top, left, right, bottom, or floating (via the Dock picker), with the left
-  vertical dock as the default to maximize book scale.
-- Per-page rotation: rotate the visible page left/right by 90° (`Ctrl/Cmd+[` /
-  `Ctrl/Cmd+]`, toolbar buttons, or **View** menu). In a spread both visible
-  pages rotate together; rotation is remembered per page, rendered through
-  PDFium, cached by page+rotation, and rotated search highlights follow the
-  page. Left/right pages may keep independent aspect ratios.
+- Modern grouped icon toolbar (primary actions, page navigation, zoom, text
+  tools, and view/window pills including the rotate picker) with hover
+  tooltips showing each action and its shortcut. Compact mode fits narrower
+  windows; dockable at top, left, right, bottom, or floating (via the Dock
+  picker), with the left vertical dock as the default to maximize book scale.
+- Explicit per-page rotation: the rotate toolbar button opens a picker that
+  lists the visible page(s) separately (left page and right page in a spread)
+  with rotate-left/right buttons for each, so one page can be rotated without
+  affecting its neighbor. `Ctrl/Cmd+[` / `Ctrl/Cmd+]` rotate the current/left
+  page counter-clockwise/clockwise and `Ctrl/Cmd+Shift+[` / `Ctrl/Cmd+Shift+]`
+  rotate the right page. Rotation is remembered per page, rendered through
+  PDFium, cached by page+rotation, and search/saved-highlight/selection overlays
+  follow the page. Left/right pages may keep independent aspect ratios.
 - Hold-Space hand panning while zoomed: pressing and holding Space switches the
   stage cursor to a grab hand; drag to pan the enlarged book within clamped
   bounds (grabbing cursor while dragging). Release Space to return to normal
@@ -113,8 +130,9 @@ feature in `pdfium-render = "=0.9.7"`.
 
 - `ui/main.slint` — window, welcome page, grouped toolbar, search drawer,
   About dialog, book stage, status bar.
-- `src/app.rs` — welcome/recents model, engine/session wiring, search drawer
-  state/highlight models, page cache, rendering to Slint images.
+- `src/app.rs` — welcome/tools/recents models, engine/session wiring, reading-
+  position restore/save, search drawer, selection/copy/highlight state,
+  explicit per-page rotation, page cache, rendering to Slint images.
 - `src/main.rs` — bootstrap + shared 16 ms timer.
 
 ## Next steps
@@ -122,5 +140,7 @@ feature in `pdfium-render = "=0.9.7"`.
 1. Add background prefetch for adjacent pages and loading indicators.
 2. Add TOC panel (backend already exposes outlines) and thumbnail strip.
 3. Refine the page turn with a curl/3D mesh and add drag-to-turn.
-4. Improve toolbar/tooltips and fit-width/fit-page zoom modes.
-5. Bundle libpdfium and package installers for Windows/macOS/Linux.
+4. Implement the placeholder PDF tools (starting with Merge/Split/Compress/OCR)
+   and their template pages.
+5. Improve fit-width/fit-page zoom modes.
+6. Bundle libpdfium and package installers for Windows/macOS/Linux.

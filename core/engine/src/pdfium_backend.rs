@@ -21,8 +21,8 @@ use pdfium_render::prelude::{
     PdfSearchDirection, PdfSearchOptions, Pdfium, PdfiumError, PdfiumInternalError,
 };
 use pustaka_contract::{
-    DocumentInfo, DocumentSource, NormalizedRect, OutlineItem, PageIndex, PageInfo, PustakaError,
-    RenderRequest, RenderedPage, SearchMatch, SearchOptions,
+    DocumentInfo, DocumentSource, NormalizedRect, OutlineItem, PageIndex, PageInfo, PageText,
+    PageTextChar, PustakaError, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
 };
 
 use crate::backend::{BackendDocumentId, PdfBackend};
@@ -310,6 +310,61 @@ impl PdfBackend for PdfiumBackend {
         }
 
         Ok(matches)
+    }
+
+    fn page_text(
+        &self,
+        document: BackendDocumentId,
+        page_index: PageIndex,
+    ) -> Result<PageText, PustakaError> {
+        let open = self.document(document)?;
+        check_page_index(open, page_index)?;
+
+        let page = open
+            .document
+            .pages()
+            .get(page_index as i32)
+            .map_err(|error| PustakaError::TextExtractionFailed(error.to_string()))?;
+        let text = page
+            .text()
+            .map_err(|error| PustakaError::TextExtractionFailed(error.to_string()))?;
+        if text.is_empty() {
+            return Ok(PageText::default());
+        }
+
+        let display_width = page.width().value;
+        let display_height = page.height().value;
+        if display_width <= 0.0 || display_height <= 0.0 {
+            return Err(PustakaError::TextExtractionFailed(
+                "page has invalid dimensions".to_string(),
+            ));
+        }
+        let rotation = page.rotation().map(rotation_to_degrees).unwrap_or(0);
+        let (unrotated_width, unrotated_height) = if rotation % 180 == 90 {
+            (display_height, display_width)
+        } else {
+            (display_width, display_height)
+        };
+
+        let mut chars = Vec::with_capacity(text.chars().len());
+        for item in text.chars().iter() {
+            let ch = item.unicode_char().unwrap_or('\u{FFFD}');
+            let rect = match item.loose_bounds() {
+                Ok(bounds) => normalized_text_rect(
+                    bounds.left().value,
+                    bounds.right().value,
+                    bounds.bottom().value,
+                    bounds.top().value,
+                    unrotated_width,
+                    unrotated_height,
+                    rotation,
+                )
+                .unwrap_or_default(),
+                Err(_) => NormalizedRect::default(),
+            };
+            chars.push(PageTextChar { ch, rect });
+        }
+        Ok(PageText { chars })
     }
 
     fn render_page(

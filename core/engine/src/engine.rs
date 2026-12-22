@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use pustaka_contract::{
     DocumentEngine, DocumentHandle, DocumentInfo, DocumentSource, OutlineItem, PageIndex, PageInfo,
-    PustakaError, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
+    PageText, PustakaError, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
 };
 
 use crate::backend::{BackendDocumentId, PdfBackend};
@@ -91,6 +91,15 @@ impl<B: PdfBackend> DocumentEngine for PustakaEngine<B> {
             return Ok(Vec::new());
         }
         self.backend.search(document, query, options)
+    }
+
+    fn page_text(
+        &self,
+        handle: DocumentHandle,
+        page_index: PageIndex,
+    ) -> Result<PageText, PustakaError> {
+        let document = self.backend_document(handle)?;
+        self.backend.page_text(document, page_index)
     }
 
     fn render_page(

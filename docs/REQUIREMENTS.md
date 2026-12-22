@@ -14,7 +14,7 @@ Build a native, installable PDF flipbook reader that feels like reading a real b
 ## 3. Non-goals (for Phase 1)
 
 - No Electron/Tauri-style webview desktop shell as the primary implementation.
-- No PDF editing/annotation authoring suite (basic annotations may be a later phase).
+- No full PDF editing/annotation authoring suite (basic persistent text highlights are supported; broader authoring stays out of scope).
 - No cloud account/sync requirement.
 - No DRM system.
 - No mobile/web shipping in Phase 1 (only contract readiness).
@@ -49,9 +49,10 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - Page flip sound (toggleable).
 - Search text within document.
 - Recent files list.
-- Remember last opened page per document.
-- Print.
-- Rotate view.
+- Remember last opened page per document (implemented).
+- Text selection/copy and highlighting (implemented).
+- Print (placeholder template page in tools launcher).
+- Rotate view (implemented per page).
 - Dark/light app chrome.
 
 ## 6. Functional requirements
@@ -125,4 +126,5 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - Which native desktop stack will be used for Phase 1 (see `docs/DECISIONS.md` D-001)?
 - Which PDF engine provides the best cross-platform/native licensing + rendering quality?
 - How will page-flip animation be implemented (pre-rendered textures, shader effect, or UI animation layer)?
-- Do we need PDF text selection/copy in MVP or Phase 1.x?
+- Text selection/copy is implemented; full PDF editing/annotation authoring
+  remains a later-phase question.
