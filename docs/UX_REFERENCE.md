@@ -113,12 +113,18 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   selection so the next highlight color can be chosen up front. The Highlight
   tool drags text directly into a color highlight; clicking an existing
   highlight removes it, and right-clicking a highlight recolors or removes it.
+  Right-clicking the Highlight toolbar icon opens a small color picker menu
+  (yellow/green/pink, check mark on the active color) anchored to the icon.
   Highlights persist per document and follow page rotation.
-- In-app page context menu: right-clicking a page opens a menu at the click for
-  that page/target with actions to rotate the clicked page left/right, set or
-  recolor highlight color, remove the clicked highlight, clear highlights on
-  that page, clear all document highlights, and add/edit/delete a comment at
-  that point.
+- In-app page context menu: right-clicking a page opens a native-style menu
+  at the click for that page/target (flat translucent card, plain text rows
+  with accent-blue hover, separators) with actions to rotate the clicked page
+  left/right, set or recolor highlight color, remove the clicked highlight,
+  clear highlights on that page, clear all document highlights, and
+  add/edit/delete a comment at that point.
+- Hover tooltips: every toolbar icon, tool tile, highlight swatch, and comment
+  pin shows a tooltip on hover (tool tiles show the tool description, comment
+  pins show a preview of the comment text).
 - Page comments: the Comment tool attaches comments at a clicked page location
   (or right-click > Add comment here), shown as numbered pins. Clicking a pin
   opens a multiline editor; the comments panel lists all comments for the

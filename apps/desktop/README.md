@@ -36,12 +36,14 @@ feature in `pdfium-render = "=0.9.7"`.
 
 ## What works now
 
-- **Welcome/home page** on launch: a scrollable tools launcher (Flipbook Reader
-  marked "Ready"; Merge, Split, Compress, OCR/Scan, Organize Pages, Convert
-  PDF, Import PDF, Export PDF, Extract Text, Print, Protect/Unlock, Sign & Fill,
-  Redact, Add Watermark, and Page Numbers marked "Soon") plus a
-  recent-documents list. Each Soon tool opens a template/placeholder page
-  listing its planned capabilities (no functionality yet). The built-in
+- **Welcome/home page** on launch: a scrollable tools launcher of square icon
+  tiles in an auto-flowing grid (Flipbook Reader marked "Ready" with a green
+  dot; Merge, Split, Compress, OCR/Scan, Organize Pages, Convert PDF, Import
+  PDF, Export PDF, Extract Text, Print, Protect/Unlock, Sign & Fill, Redact,
+  Add Watermark, and Page Numbers marked "Soon" with a gray dot; hovering a
+  tile shows its description) plus a recent-documents list. Selecting a Soon
+  tile swaps the recent-documents container to that tool's
+  template/placeholder page (Back returns to the list; no functionality yet). The built-in
   12-page **demo document** from `shared/fixtures/demo.pdf` is always the first
   recent item; up to four saved recent files follow. Clicking any entry opens
   it.
@@ -59,8 +61,9 @@ feature in `pdfium-render = "=0.9.7"`.
   offers **Copy**, **Highlight**, **Clear**, and yellow/green/pink swatches
   (`Ctrl/Cmd+C` copies too, `Esc` clears). Yellow/green/pink swatches also stay
   visible in the toolbar so a highlight color can be picked before selecting;
-  right-clicking a highlight (or using the Highlight tool) can recolor or
-  remove it. The Highlight tool drags text into a color highlight directly;
+  right-clicking the Highlight toolbar icon opens a color picker anchored to
+  the icon; right-clicking a highlight (or using the Highlight tool) can
+  recolor or remove it. The Highlight tool drags text into a color highlight directly;
   clicking an existing highlight removes it. Saved highlights persist per
   document, follow per-page rotation, and reuse PDFium character geometry
   extracted through the core contract.

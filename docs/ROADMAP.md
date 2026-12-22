@@ -59,10 +59,11 @@
 - [x] Page-turn sound with toolbar/`M` toggle and persisted preference.
 - [x] Welcome/home page with tools launcher and recent documents (built-in
   sample first; up to four saved recent files; **File > Home** returns to it).
-  Tools launcher lists Flipbook Reader (Ready) plus common PDF tools (Merge,
-  Split, Compress, Export/Convert, Import, OCR/Scan, Organize Pages, Extract
-  Text, Print, Protect/Unlock, Sign & Fill, Redact, Watermark, Page Numbers)
-  with template/placeholder pages describing planned capabilities.
+  Tools launcher is a grid of square icon tiles (Flipbook Reader Ready plus
+  common PDF tools as Soon tiles: Merge, Split, Compress, Export/Convert,
+  Import, OCR/Scan, Organize Pages, Extract Text, Print, Protect/Unlock, Sign
+  & Fill, Redact, Watermark, Page Numbers). Selecting a tile shows its
+  template/placeholder page inside the recent-documents container.
 - [ ] Thumbnail strip/panel.
 - [ ] TOC/outline panel (outline data already exposed by core).
 
@@ -80,7 +81,7 @@
 - [x] Text search (document-wide search drawer, match case/whole word, counts, result snippets, page-jump navigation, and normalized highlight overlays).
 - [x] Text selection/copy (page text geometry in core, drag selection with caret hit-testing, floating selection actions, native clipboard copy, `Ctrl/Cmd+C`).
 - [x] Text highlighting (persistent yellow/green/pink highlight tool, always-visible color swatches before selection, selection-bar highlight action, in-place recolor, click/context remove, rotation-aware overlay rendering).
-- [x] In-app page context menu anchored at the clicked page point (rotate clicked page, recolor/remove highlight, clear page/all highlights, add/edit/delete comment).
+- [x] In-app page context menu anchored at the clicked page point, styled like a native system menu (rotate clicked page, recolor/remove highlight, clear page/all highlights, add/edit/delete comment); right-clicking the Highlight icon opens an anchored highlight-color picker; hover tooltips on toolbar icons, tool tiles, swatches, and comment pins.
 - [x] Page comments tool with persistent per-document comments (`comments.txt`), numbered page pins, comments panel with jump/edit/delete, and multiline editor dialog.
 - [x] Explicit individual page rotation picker (left/right pages separately; status/menu/keyboard parity).
 - [x] Welcome template/placeholder pages for common PDF tools (Merge, Split, Compress, Import PDF, Export PDF/Convert, OCR/Scan, Organize Pages, Extract Text, Print, Protect, Sign & Fill, Redact, Watermark, Page Numbers).

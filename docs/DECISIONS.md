@@ -431,3 +431,24 @@ Status values: `proposed`, `accepted`, `superseded`.
   - Makes the requested tool surface concrete and testable without scaffolding speculative engines or editing features.
 - **Consequences:**
   - New tools should be added to `TOOL_CATALOG` first and promoted to `ready: true` only when implemented.
+
+## D-024 — Welcome tool tiles, in-container placeholders, and native-style popup menus
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** The welcome Tools launcher was a full-width card list, tool placeholders covered the whole welcome page behind a Back button, the page context menu looked like a web card (gradient, heavy shadow, bordered pill buttons), highlight color required the always-visible swatches, and several icon-only controls lacked discoverable hover text.
+- **Decision:**
+  - Tools launcher becomes an auto-flowing grid of square tiles (icon over name, Ready/Soon status dot, hover tooltip with the tool description and name). Each catalog entry carries a stroke-path icon; tiles are 82px in a 290px pane, three across.
+  - Selecting a Soon tile swaps the **recent-documents container** to the tool's template placeholder (category, title, description, planned capabilities, placeholder notice, Back/Open PDF actions) instead of a separate full page, so the tools rail stays visible and the selected tile is highlighted. A toggleable narrower tool pane remains a possible later refinement.
+  - The page context menu is restyled as a native-style system menu: flat translucent dark card, small radius, thin border, plain 13px text rows with accent-blue hover, hairline separators, a quiet page-label caption, and no header/close chrome. A shared menu-row component (with optional color marker and check mark) is reused by the new **Highlight icon right-click color picker**, a small native-style menu anchored to the Highlight toolbar button (below it near the top of the window, above it near the bottom), dismissed by outside click, right-click, or Esc.
+  - Hover tooltips (Slint `Tooltip`) are ensured on every icon-only control: toolbar icons, welcome tool tiles, highlight swatches (toolbar and selection bar), and comment pins (comment preview text).
+- **Why:**
+  - Tiles match common tool-launcher affordances and make room for more tools without a long text list.
+  - In-container placeholders keep navigation context (tools rail + selected tile) and avoid page swaps.
+  - Native-flat menus read as system UI on macOS/Windows/Linux dark themes and stay consistent across dock positions.
+- **Alternatives considered:**
+  - **Slint native `ContextMenuArea` menus** — deferred: the page menu needs the clicked highlight/comment resolved from the pointer position before items are enabled, which the native menu API does not pass through; restyling the overlay engine keeps that behavior identical.
+  - **Keep full-page placeholders** — rejected; slower to scan between tools and documents.
+- **Consequences:**
+  - Tool tiles show names only; descriptions are available on hover and on the placeholder.
+  - The highlight-color picker must close when the page context menu opens, on Escape, and on outside clicks (handled in Slint).

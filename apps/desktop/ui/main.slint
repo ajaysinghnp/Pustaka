@@ -18,6 +18,7 @@ export struct CommentPin {
     x: float,
     y: float,
     label: string,
+    preview: string,
 }
 
 export struct CommentItem {
@@ -55,6 +56,7 @@ export struct ToolItem {
     badge: string,
     category: string,
     ready: bool,
+    icon: string,
 }
 
 // ---------------------------------------------------------------------------
@@ -118,6 +120,7 @@ component IconButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> vertical: false;
     callback clicked();
+    callback right-clicked();
 
     width: root.vertical ? 70px : 32px;
     height: root.vertical ? 28px : 30px;
@@ -165,6 +168,11 @@ component IconButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                root.right-clicked();
+            }
+        }
     }
 }
 
@@ -1015,6 +1023,61 @@ component ClosedHardcover inherits Rectangle {
     }
 }
 
+// Flat row used by the native-style context menu and the highlight-color
+// picker: plain text with an accent-blue highlight on hover (like a system
+// menu), an optional leading color marker, and an optional trailing check.
+component ContextMenuRow inherits Rectangle {
+    in property <string> text: "";
+    in property <bool> enabled: true;
+    in property <bool> checked: false;
+    in property <bool> show-marker: false;
+    in property <color> marker-color: transparent;
+    callback clicked();
+
+    height: 28px;
+    border-radius: 6px;
+    background: root.enabled && touch.has-hover ? #0a84ff : transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        if root.show-marker : Rectangle {
+            width: 12px;
+            height: 12px;
+            border-radius: 6px;
+            background: root.marker-color;
+            border-width: 1px;
+            border-color: #00000040;
+        }
+
+        Text {
+            text: root.text;
+            color: !root.enabled
+                ? #ffffff59
+                : (touch.has-hover ? #ffffff : #f2f2f5e8);
+            font-size: 13px;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+
+        if root.checked : Text {
+            text: "✓";
+            color: touch.has-hover ? #ffffff : #f2f2f5e8;
+            font-size: 12px;
+            font-weight: 700;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
 component HighlightSwatch inherits Rectangle {
     in property <bool> selected: false;
     in property <color> swatch: #ffe052;
@@ -1276,77 +1339,87 @@ component CommentEditorDialog inherits Rectangle {
 // Welcome page components
 // ---------------------------------------------------------------------------
 
-component ToolCard inherits Rectangle {
+// Square welcome-screen tool tile: icon over the tool name in an
+// auto-flowing grid. Hovering shows the tool description as a tooltip;
+// a corner dot marks Ready (green) vs Soon (gray) tools.
+component ToolTile inherits Rectangle {
     in property <string> title;
     in property <string> description;
-    in property <string> badge: "";
-    in property <bool> enabled: true;
-    in property <bool> primary: false;
+    in property <string> icon-path: "";
+    in property <bool> ready: false;
+    in property <bool> selected: false;
     callback clicked();
 
-    height: 54px;
-    border-radius: 9px;
-    background: !root.enabled
-        ? #1a202980
+    width: 82px;
+    height: 88px;
+    border-radius: 10px;
+    background: root.selected
+        ? #263a52
         : (touch.pressed
             ? #344153
-            : (touch.has-hover
-                ? #2a3545
-                : (root.primary ? #263a52 : #202732)));
+            : (touch.has-hover ? #2a3545 : #202732));
     border-width: 1px;
-    border-color: !root.enabled
-        ? #242b35
-        : (root.primary ? #4f7aa8 : (touch.has-hover ? #435066 : #313a47));
+    border-color: root.selected
+        ? #5f8fc4
+        : (touch.has-hover ? #435066 : #313a47);
     clip: true;
 
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 8px;
-        cross-axis-alignment: center;
+    Tooltip {
+        text: @markdown("**\{root.title}**\n\n\{root.description}");
+    }
 
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 2px;
+    VerticalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 10px;
+        padding-bottom: 8px;
+        spacing: 5px;
+        alignment: center;
+
+        HorizontalLayout {
             alignment: center;
 
-            Text {
-                text: root.title;
-                color: root.enabled ? #eef2f7 : #7a8494;
-                font-size: 13px;
-                font-weight: 600;
-                overflow: elide;
-            }
-            Text {
-                text: root.description;
-                color: root.enabled ? #93a0b3 : #5c6675;
-                font-size: 11px;
-                overflow: elide;
+            Path {
+                width: 26px;
+                height: 26px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: root.icon-path;
+                fill: transparent;
+                stroke: root.ready ? #d9e8f8 : #9fb0c3;
+                stroke-width: 1.8px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                anti-alias: true;
             }
         }
 
-        if root.badge != "" : Rectangle {
-            width: 52px;
-            height: 20px;
-            border-radius: 10px;
-            background: root.primary ? #2d4e70 : #232b36;
-            border-width: 1px;
-            border-color: root.primary ? #5c8dc0 : #364150;
-
-            Text {
-                text: root.badge;
-                color: root.primary ? #d9ebff : #8592a5;
-                font-size: 10px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
+        Text {
+            text: root.title;
+            color: root.ready ? #eef2f7 : #c3cdda;
+            font-size: 11px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
         }
     }
 
+    // Ready/Soon status dot.
+    Rectangle {
+        x: parent.width - 11px;
+        y: 5px;
+        width: 7px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: root.ready ? #58b368 : #5c6675;
+        border-width: 1px;
+        border-color: #00000050;
+    }
+
     touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
@@ -1520,6 +1593,9 @@ export component MainWindow inherits Window {
     in-out property <string> comment-editor-error: "";
     in-out property <int> comment-editor-focus-tick: 0;
 
+    // Highlight-color picker opened by right-clicking the Highlight tool icon.
+    in-out property <bool> show-highlight-colors: false;
+
     // In-app page context menu (positioned at the right-click point).
     in-out property <bool> context-menu-open: false;
     in-out property <float> context-menu-x: 0.0;
@@ -1545,6 +1621,7 @@ export component MainWindow inherits Window {
     // Welcome tool catalog and placeholder template pages.
     in-out property <[ToolItem]> tools;
     in-out property <bool> tool-page-open: false;
+    in-out property <int> active-tool-index: -1;
     in-out property <string> tool-page-title: "";
     in-out property <string> tool-page-category: "";
     in-out property <string> tool-page-description: "";
@@ -1653,6 +1730,7 @@ export component MainWindow inherits Window {
     // Translate a window-space pointer position into the clicked visible page
     // and ask Rust to open the context menu there.
     function open-context-from-pointer(abs-x: length, abs-y: length) {
+        root.show-highlight-colors = false;
         if (root.welcome || root.flipping || root.closed-single || root.single-transition) {
             return;
         }
@@ -1838,6 +1916,10 @@ export component MainWindow inherits Window {
             if (event.text == Key.Escape) {
                 if (root.comment-editor-open) {
                     root.comment-editor-cancel();
+                    return accept;
+                }
+                if (root.show-highlight-colors) {
+                    root.show-highlight-colors = false;
                     return accept;
                 }
                 if (root.context-menu-open) {
@@ -3254,6 +3336,10 @@ export component MainWindow inherits Window {
                                 vertical-alignment: center;
                             }
 
+                            Tooltip {
+                                text: @markdown("\{c.preview}");
+                            }
+
                             TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.comment-pin-clicked(c.index); }
@@ -3291,6 +3377,10 @@ export component MainWindow inherits Window {
                                     font-weight: 800;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
+                                }
+
+                                Tooltip {
+                                    text: @markdown("\{c.preview}");
                                 }
 
                                 TouchArea {
@@ -3380,6 +3470,10 @@ export component MainWindow inherits Window {
                             background: #ffe052;
                             border-width: root.highlight-color == 0 ? 2px : 1px;
                             border-color: root.highlight-color == 0 ? #ffffff : #8f7a2e;
+                            Tooltip {
+                                text: @markdown("Yellow highlight");
+                            }
+
                             TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.highlight-color-changed(0); }
@@ -3392,6 +3486,10 @@ export component MainWindow inherits Window {
                             background: #72df90;
                             border-width: root.highlight-color == 1 ? 2px : 1px;
                             border-color: root.highlight-color == 1 ? #ffffff : #3f7a4c;
+                            Tooltip {
+                                text: @markdown("Green highlight");
+                            }
+
                             TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.highlight-color-changed(1); }
@@ -3404,6 +3502,10 @@ export component MainWindow inherits Window {
                             background: #ff95c6;
                             border-width: root.highlight-color == 2 ? 2px : 1px;
                             border-color: root.highlight-color == 2 ? #ffffff : #8f4c68;
+                            Tooltip {
+                                text: @markdown("Pink highlight");
+                            }
+
                             TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.highlight-color-changed(2); }
@@ -3675,17 +3777,21 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        IconButton {
+                        highlight-tool-btn := IconButton {
                             vertical: toolbar.vertical;
                             icon: "M4 20 L4 16 L14 6 L18 10 L8 20 Z M12.5 7.5 L16.5 11.5";
                             tip: root.tool-mode == 2
-                                ? "Highlight tool (on) · drag text; right-click a highlight to recolor or remove"
-                                : "Highlight tool (drag text to highlight)";
+                                ? "Highlight tool (on) · drag text; right-click a highlight to recolor or remove; right-click this icon to choose color"
+                                : "Highlight tool (drag text to highlight; right-click icon to choose color)";
                             active: root.tool-mode == 2;
                             enabled: !root.welcome && !root.flipping;
                             clicked => {
+                                root.show-highlight-colors = false;
                                 root.set-tool(root.tool-mode == 2 ? 0 : 2);
                                 keys.focus();
+                            }
+                            right-clicked => {
+                                root.show-highlight-colors = !root.show-highlight-colors;
                             }
                         }
 
@@ -4448,7 +4554,7 @@ export component MainWindow inherits Window {
                         // Tools launcher: ready reader plus placeholder
                         // template pages for the broader PDF tool catalog.
                         Rectangle {
-                            width: 306px;
+                            width: 290px;
                             vertical-stretch: 1;
                             border-radius: 14px;
                             background: #151a22ee;
@@ -4475,7 +4581,7 @@ export component MainWindow inherits Window {
                                         background: transparent;
                                     }
                                     Text {
-                                        text: "Scroll · open templates";
+                                        text: "Click a tool";
                                         color: #6e7888;
                                         font-size: 10px;
                                     }
@@ -4495,17 +4601,19 @@ export component MainWindow inherits Window {
                                         width: 100%;
                                         height: 100%;
                                         content-width: self.width;
-                                        content-height: root.tools.length * 62px;
+                                        content-height: ((root.tools.length + 2) / 3) * 96px;
                                         interactive: self.content-height > self.height;
 
-                                        for tool[idx] in root.tools : ToolCard {
-                                            y: idx * 62px;
-                                            width: tools-scroll.width;
-                                            height: 54px;
+                                        // Auto-flowing grid of square tool
+                                        // tiles (3 across, 82px + 8px gap).
+                                        for tool[idx] in root.tools : ToolTile {
+                                            x: Math.mod(idx, 3) * 90px;
+                                            y: Math.floor(idx / 3) * 96px;
                                             title: tool.title;
                                             description: tool.description;
-                                            badge: tool.badge;
-                                            primary: tool.ready;
+                                            icon-path: tool.icon;
+                                            ready: tool.ready;
+                                            selected: idx == root.active-tool-index;
                                             clicked => {
                                                 if (tool.ready) {
                                                     root.open-clicked();
@@ -4519,7 +4627,7 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        // Recent documents (sample PDF is always the default).
+                        // Recent documents / tool placeholder container (sample PDF is always the default recent item).
                         Rectangle {
                             horizontal-stretch: 1;
                             vertical-stretch: 1;
@@ -4529,7 +4637,11 @@ export component MainWindow inherits Window {
                             border-color: #2e3643;
                             clip: true;
 
-                            VerticalLayout {
+                            // Recent documents (sample PDF is always the
+                            // default). Selecting a tool tile swaps this
+                            // container to that tool's template placeholder
+                            // instead of opening a separate page.
+                            if !root.tool-page-open : VerticalLayout {
                                 padding: 14px;
                                 spacing: 8px;
                                 alignment: start;
@@ -4562,84 +4674,57 @@ export component MainWindow inherits Window {
                                     clicked => { root.open-recent(idx); }
                                 }
                             }
-                        }
-                    }
-                }
 
-                // Template/placeholder page for upcoming PDF tools.
-                if root.tool-page-open : Rectangle {
-                    x: 0px;
-                    y: 0px;
-                    width: 100%;
-                    height: 100%;
-                    background: @linear-gradient(160deg, #1b1f27 0%, #12151b 55%, #0a0c10 100%);
-                    clip: true;
-
-                    VerticalLayout {
-                        padding-left: 34px;
-                        padding-right: 34px;
-                        padding-top: 24px;
-                        padding-bottom: 22px;
-                        spacing: 14px;
-
-                        HorizontalLayout {
-                            spacing: 10px;
-                            cross-axis-alignment: center;
-
-                            ToolButton {
-                                text: "← Back";
-                                width: 82px;
-                                height: 34px;
-                                clicked => { root.tool-page-close(); }
-                            }
-
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                background: transparent;
-                            }
-
-                            Rectangle {
-                                width: 132px;
-                                height: 24px;
-                                border-radius: 12px;
-                                background: #2b2418;
-                                border-width: 1px;
-                                border-color: #5e4a27;
-
-                                Text {
-                                    text: "Template placeholder";
-                                    color: #e2bf7d;
-                                    font-size: 10px;
-                                    font-weight: 700;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-
-                            ToolButton {
-                                text: "Open PDF…";
-                                primary: true;
-                                width: 114px;
-                                height: 34px;
-                                clicked => { root.open-clicked(); }
-                            }
-                        }
-
-                        Rectangle {
-                            vertical-stretch: 1;
-                            border-radius: 16px;
-                            background: #151a22ee;
-                            border-width: 1px;
-                            border-color: #2e3643;
-                            clip: true;
-
-                            VerticalLayout {
-                                padding-left: 28px;
-                                padding-right: 28px;
-                                padding-top: 26px;
-                                padding-bottom: 26px;
-                                spacing: 12px;
+                            if root.tool-page-open : VerticalLayout {
+                                padding-left: 18px;
+                                padding-right: 18px;
+                                padding-top: 14px;
+                                padding-bottom: 14px;
+                                spacing: 10px;
                                 alignment: start;
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    cross-axis-alignment: center;
+
+                                    ToolButton {
+                                        text: "← Back";
+                                        width: 82px;
+                                        height: 30px;
+                                        clicked => { root.tool-page-close(); }
+                                    }
+
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        background: transparent;
+                                    }
+
+                                    Rectangle {
+                                        width: 132px;
+                                        height: 24px;
+                                        border-radius: 12px;
+                                        background: #2b2418;
+                                        border-width: 1px;
+                                        border-color: #5e4a27;
+
+                                        Text {
+                                            text: "Template placeholder";
+                                            color: #e2bf7d;
+                                            font-size: 10px;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    ToolButton {
+                                        text: "Open PDF…";
+                                        primary: true;
+                                        width: 114px;
+                                        height: 30px;
+                                        clicked => { root.open-clicked(); }
+                                    }
+                                }
 
                                 Text {
                                     text: root.tool-page-category;
@@ -4651,14 +4736,14 @@ export component MainWindow inherits Window {
                                 Text {
                                     text: root.tool-page-title;
                                     color: #f4ede1;
-                                    font-size: 30px;
+                                    font-size: 26px;
                                     font-weight: 700;
                                 }
 
                                 Text {
                                     text: root.tool-page-description;
                                     color: #a6b1c1;
-                                    font-size: 14px;
+                                    font-size: 13px;
                                     wrap: word-wrap;
                                 }
 
@@ -4708,6 +4793,7 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+
             }
 
             // ---------------------------------------------------------------
@@ -4915,7 +5001,95 @@ export component MainWindow inherits Window {
             }
 
             // ---------------------------------------------------------------
-            // In-app page context menu
+            // Highlight-color picker (right-click the Highlight tool icon)
+            // ---------------------------------------------------------------
+            if root.show-highlight-colors && !root.welcome : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                background: transparent;
+
+                TouchArea {
+                    clicked => {
+                        root.show-highlight-colors = false;
+                        keys.focus();
+                    }
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                            root.show-highlight-colors = false;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    // Anchor next to the Highlight tool button: below it
+                    // near the top of the window, above it near the bottom.
+                    property <length> btn-local-x: highlight-tool-btn.absolute-position.x - parent.absolute-position.x;
+                    property <length> btn-local-y: highlight-tool-btn.absolute-position.y - parent.absolute-position.y;
+                    x: max(8px, min(self.btn-local-x, parent.width - self.width - 8px));
+                    y: max(8px, min(
+                        self.btn-local-y < parent.height / 2
+                            ? self.btn-local-y + highlight-tool-btn.height + 6px
+                            : self.btn-local-y - self.height - 6px,
+                        parent.height - self.height - 8px));
+                    width: 190px;
+                    height: color-layout.preferred-height;
+                    border-radius: 10px;
+                    background: #2c2c2ee8;
+                    border-width: 1px;
+                    border-color: #ffffff26;
+                    drop-shadow-color: #00000070;
+                    drop-shadow-blur: 18px;
+                    drop-shadow-offset-y: 4px;
+                    clip: true;
+
+                    TouchArea { }
+
+                    color-layout := VerticalLayout {
+                        padding: 4px;
+                        spacing: 2px;
+
+                        ContextMenuRow {
+                            text: "Yellow";
+                            show-marker: true;
+                            marker-color: #ffe052;
+                            checked: root.highlight-color == 0;
+                            clicked => {
+                                root.highlight-color-changed(0);
+                                root.show-highlight-colors = false;
+                                keys.focus();
+                            }
+                        }
+                        ContextMenuRow {
+                            text: "Green";
+                            show-marker: true;
+                            marker-color: #72df90;
+                            checked: root.highlight-color == 1;
+                            clicked => {
+                                root.highlight-color-changed(1);
+                                root.show-highlight-colors = false;
+                                keys.focus();
+                            }
+                        }
+                        ContextMenuRow {
+                            text: "Pink";
+                            show-marker: true;
+                            marker-color: #ff95c6;
+                            checked: root.highlight-color == 2;
+                            clicked => {
+                                root.highlight-color-changed(2);
+                                root.show-highlight-colors = false;
+                                keys.focus();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // In-app page context menu (native-menu styling: flat
+            // translucent card, plain text rows with accent highlight)
             // ---------------------------------------------------------------
             if root.context-menu-open && !root.welcome && !root.show-about : Rectangle {
                 x: 0px;
@@ -4939,55 +5113,47 @@ export component MainWindow inherits Window {
                 Rectangle {
                     x: max(8px, min(root.context-menu-x * 1px, parent.width - self.width - 8px));
                     y: max(8px, min(root.context-menu-y * 1px, parent.height - self.height - 8px));
-                    width: min(278px, parent.width - 16px);
+                    width: min(252px, parent.width - 16px);
                     height: menu-layout.preferred-height;
-                    border-radius: 11px;
-                    background: @linear-gradient(180deg, #202733f7 0%, #171d26f7 100%);
+                    border-radius: 10px;
+                    background: #2c2c2ee8;
                     border-width: 1px;
-                    border-color: #435066;
-                    drop-shadow-color: #000000c0;
-                    drop-shadow-blur: 26px;
-                    drop-shadow-offset-y: 10px;
+                    border-color: #ffffff26;
+                    drop-shadow-color: #00000070;
+                    drop-shadow-blur: 18px;
+                    drop-shadow-offset-y: 4px;
                     clip: true;
 
                     // Absorb clicks inside the menu card.
                     TouchArea { }
 
                     menu-layout := VerticalLayout {
-                        padding: 8px;
-                        spacing: 4px;
+                        padding: 4px;
+                        spacing: 2px;
 
                         HorizontalLayout {
-                            padding-left: 4px;
-                            padding-right: 4px;
-                            padding-bottom: 2px;
-                            spacing: 8px;
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            height: 20px;
                             cross-axis-alignment: center;
 
                             Text {
                                 text: root.context-page-label;
-                                color: #f0d8ae;
-                                font-size: 12px;
-                                font-weight: 700;
+                                color: #ffffff8c;
+                                font-size: 11px;
+                                font-weight: 600;
                                 horizontal-stretch: 1;
                                 overflow: elide;
-                            }
-
-                            Text {
-                                text: "Page actions";
-                                color: #6f7c8e;
-                                font-size: 10px;
                             }
                         }
 
                         Rectangle {
                             height: 1px;
-                            background: #2c3646;
+                            background: #ffffff1f;
                         }
 
-                        ToolButton {
-                            text: "Rotate page left ↺";
-                            height: 30px;
+                        ContextMenuRow {
+                            text: "Rotate page left";
                             enabled: root.context-can-rotate;
                             clicked => {
                                 root.context-rotate(false);
@@ -4995,9 +5161,8 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        ToolButton {
-                            text: "Rotate page right ↻";
-                            height: 30px;
+                        ContextMenuRow {
+                            text: "Rotate page right";
                             enabled: root.context-can-rotate;
                             clicked => {
                                 root.context-rotate(true);
@@ -5007,13 +5172,13 @@ export component MainWindow inherits Window {
 
                         Rectangle {
                             height: 1px;
-                            background: #2c3646;
+                            background: #ffffff1f;
                         }
 
                         HorizontalLayout {
-                            padding-left: 4px;
-                            padding-right: 4px;
-                            height: 30px;
+                            padding-left: 12px;
+                            padding-right: 10px;
+                            height: 28px;
                             spacing: 8px;
                             cross-axis-alignment: center;
 
@@ -5021,9 +5186,8 @@ export component MainWindow inherits Window {
                                 text: root.context-has-highlight
                                     ? "Highlight color"
                                     : "New highlight color";
-                                color: #c7d1df;
-                                font-size: 11px;
-                                font-weight: 600;
+                                color: #f2f2f5e8;
+                                font-size: 13px;
                                 horizontal-stretch: 1;
                             }
 
@@ -5059,27 +5223,24 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        if root.context-has-highlight : ToolButton {
+                        if root.context-has-highlight : ContextMenuRow {
                             text: "Remove this highlight";
-                            height: 30px;
                             clicked => {
                                 root.context-remove-highlight();
                                 keys.focus();
                             }
                         }
 
-                        if root.context-has-page-highlights : ToolButton {
+                        if root.context-has-page-highlights : ContextMenuRow {
                             text: "Clear highlights on this page";
-                            height: 30px;
                             clicked => {
                                 root.context-clear-page-highlights();
                                 keys.focus();
                             }
                         }
 
-                        if root.context-has-any-highlights : ToolButton {
+                        if root.context-has-any-highlights : ContextMenuRow {
                             text: "Clear all highlights in document";
-                            height: 30px;
                             clicked => {
                                 root.context-clear-all-highlights();
                                 keys.focus();
@@ -5088,67 +5249,48 @@ export component MainWindow inherits Window {
 
                         Rectangle {
                             height: 1px;
-                            background: #2c3646;
+                            background: #ffffff1f;
                         }
 
                         if root.context-has-comment : Rectangle {
                             height: 40px;
-                            border-radius: 7px;
-                            background: #131922;
-                            border-width: 1px;
-                            border-color: #2c3746;
+                            border-radius: 6px;
+                            background: #ffffff10;
 
                             Text {
-                                x: 7px;
+                                x: 10px;
                                 y: 6px;
-                                width: parent.width - 14px;
+                                width: parent.width - 20px;
                                 height: parent.height - 12px;
                                 text: root.context-comment-preview;
-                                color: #aeb9c8;
-                                font-size: 11px;
+                                color: #f2f2f5cc;
+                                font-size: 12px;
                                 wrap: word-wrap;
                                 max-lines: 2;
                                 overflow: elide;
                             }
                         }
 
-                        ToolButton {
+                        ContextMenuRow {
                             text: "Add comment here…";
-                            height: 30px;
                             clicked => {
                                 root.context-add-comment();
                                 keys.focus();
                             }
                         }
 
-                        if root.context-has-comment : ToolButton {
+                        if root.context-has-comment : ContextMenuRow {
                             text: "Edit comment";
-                            height: 30px;
                             clicked => {
                                 root.context-edit-comment();
                                 keys.focus();
                             }
                         }
 
-                        if root.context-has-comment : ToolButton {
+                        if root.context-has-comment : ContextMenuRow {
                             text: "Delete comment";
-                            height: 30px;
                             clicked => {
                                 root.context-delete-comment();
-                                keys.focus();
-                            }
-                        }
-
-                        Rectangle {
-                            height: 1px;
-                            background: #2c3646;
-                        }
-
-                        ToolButton {
-                            text: "Close menu";
-                            height: 28px;
-                            clicked => {
-                                root.context-close();
                                 keys.focus();
                             }
                         }

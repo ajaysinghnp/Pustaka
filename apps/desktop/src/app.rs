@@ -45,6 +45,8 @@ const DEMO_PDF: &[u8] = include_bytes!(concat!(
 /// remaining entries open placeholder pages with planned capabilities.
 struct ToolTemplate {
     title: &'static str,
+    /// Stroke path (24x24 viewbox) shown on the welcome tool tile.
+    icon: &'static str,
     description: &'static str,
     category: &'static str,
     ready: bool,
@@ -54,6 +56,7 @@ struct ToolTemplate {
 const TOOL_CATALOG: &[ToolTemplate] = &[
     ToolTemplate {
         title: "Flipbook Reader",
+        icon: "M4 4 L10 4 L12 6 L14 4 L20 4 L20 20 L14 20 L12 18 L10 20 L4 20 Z M12 6 L12 18",
         description: "Open a PDF with realistic page turns.",
         category: "Read",
         ready: true,
@@ -65,6 +68,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Merge PDF",
+        icon: "M4 4 L4 10 L12 14 L20 10 L20 4 M12 14 L12 20",
         description: "Combine multiple PDFs into one file.",
         category: "Organize",
         ready: false,
@@ -76,6 +80,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Split PDF",
+        icon: "M5 5 L10 5 L10 19 L5 19 Z M14 5 L19 5 L19 19 L14 19 Z M12 3 L12 21",
         description: "Extract pages into separate files.",
         category: "Organize",
         ready: false,
@@ -87,6 +92,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Compress PDF",
+        icon: "M4 9 L9 9 L9 4 M15 4 L15 9 L20 9 M20 15 L15 15 L15 20 M9 20 L9 15 L4 15",
         description: "Reduce file size for sharing.",
         category: "Optimize",
         ready: false,
@@ -98,6 +104,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "OCR / Scan",
+        icon: "M4 8 L4 4 L8 4 M16 4 L20 4 L20 8 M20 16 L20 20 L16 20 M8 20 L4 20 L4 16 M8 10 L16 10 M8 14 L13 14",
         description: "Recognize text in scanned pages. (MCP-ready later)",
         category: "Intelligence",
         ready: false,
@@ -109,6 +116,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Organize Pages",
+        icon: "M4 4 L12 4 L12 12 L4 12 Z M14 4 L20 4 L20 12 L14 12 Z M4 14 L12 14 L12 20 L4 20 Z M14 14 L20 14 L20 20 L14 20 Z",
         description: "Reorder, delete, extract, and rotate pages.",
         category: "Organize",
         ready: false,
@@ -120,6 +128,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Convert PDF",
+        icon: "M20 12 A8 8 0 1 1 12 4 M20 4 L20 9 L15 9 M4 12 A8 8 0 0 1 12 20 M4 20 L4 15 L9 15",
         description: "Export pages to images or editable formats.",
         category: "Export",
         ready: false,
@@ -131,6 +140,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Import PDF",
+        icon: "M12 3 L12 14 M7 10 L12 15 L17 10 M4 16 L4 20 L20 20 L20 16",
         description: "Insert pages from another PDF into this document.",
         category: "Organize",
         ready: false,
@@ -142,6 +152,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Export PDF",
+        icon: "M12 15 L12 4 M7 9 L12 4 L17 9 M4 16 L4 20 L20 20 L20 16",
         description: "Save pages as images, text, or a new PDF.",
         category: "Export",
         ready: false,
@@ -153,6 +164,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Extract Text",
+        icon: "M7 4 L17 4 L17 20 L7 20 Z M10 9 L14 9 M10 13 L14 13 M10 17 L13 17",
         description: "Save or copy selectable text from pages.",
         category: "Export",
         ready: false,
@@ -164,6 +176,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Print",
+        icon: "M7 8 L7 4 L17 4 L17 8 M5 8 L19 8 L19 16 L17 16 L17 20 L7 20 L7 16 L5 16 Z",
         description: "Print pages or spreads with preview.",
         category: "Export",
         ready: false,
@@ -175,6 +188,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Protect / Unlock",
+        icon: "M8 11 L8 8 A4 4 0 0 1 16 8 L16 11 M6 11 L18 11 L18 20 L6 20 Z M12 14 L12 17",
         description: "Add or remove passwords and permissions.",
         category: "Security",
         ready: false,
@@ -186,6 +200,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Sign & Fill",
+        icon: "M3 19 Q7 9 10 15 Q13 20 15 12 Q16 8 19 10 M14 20 L21 20",
         description: "Add signatures, initials, and form values.",
         category: "Edit",
         ready: false,
@@ -197,6 +212,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Redact",
+        icon: "M4 7 L20 7 L20 13 L4 13 Z M4 17 L14 17",
         description: "Permanently remove sensitive content.",
         category: "Security",
         ready: false,
@@ -208,6 +224,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Add Watermark",
+        icon: "M12 3 C12 3 6 10 6 14 A6 6 0 0 0 18 14 C18 10 12 3 12 3 Z",
         description: "Stamp text or images across pages.",
         category: "Edit",
         ready: false,
@@ -219,6 +236,7 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
     },
     ToolTemplate {
         title: "Page Numbers",
+        icon: "M10 4 L14 4 L13 20 L9 20 Z M5 9 L19 9 M5 15 L19 15",
         description: "Insert automatic numbering and headers.",
         category: "Edit",
         ready: false,
@@ -826,6 +844,7 @@ fn comments_for_page(state: &AppState, page: Option<PageIndex>, rotation: u16) -
                 x,
                 y,
                 label: format!("{}", index + 1).into(),
+                preview: comment_preview(&comment.text).into(),
             }
         })
         .collect()
@@ -1748,6 +1767,7 @@ fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
         return;
     }
     state.active_tool = Some(index);
+    ui.set_active_tool_index(i32::try_from(index).unwrap_or(-1));
     let features: Vec<SharedString> = tool
         .features
         .iter()
@@ -1763,6 +1783,7 @@ fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
 fn close_tool_placeholder(ui: &MainWindow, state: &mut AppState) {
     state.active_tool = None;
     ui.set_tool_page_open(false);
+    ui.set_active_tool_index(-1);
 }
 
 fn push_tools(ui: &MainWindow) {
@@ -1774,6 +1795,7 @@ fn push_tools(ui: &MainWindow) {
             badge: if tool.ready { "Ready" } else { "Soon" }.into(),
             category: tool.category.into(),
             ready: tool.ready,
+            icon: tool.icon.into(),
         })
         .collect();
     ui.set_tools(ModelRc::new(VecModel::from(tools)));
@@ -2196,6 +2218,7 @@ fn open_source(
             state.comment_editor = None;
             state.context_menu = None;
             ui.set_tool_page_open(false);
+            ui.set_active_tool_index(-1);
             ui.set_comments_open(false);
             ui.set_comment_editor_open(false);
             ui.set_context_menu_open(false);
@@ -2342,6 +2365,7 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.tool_mode = TextTool::Read;
     state.active_tool = None;
     ui.set_tool_page_open(false);
+    ui.set_active_tool_index(-1);
     ui.set_comments_open(false);
     ui.set_comment_editor_open(false);
     ui.set_context_menu_open(false);
@@ -3407,6 +3431,7 @@ mod tests {
             assert!(!tool.description.trim().is_empty());
             assert!(!tool.category.trim().is_empty());
             assert!(!tool.features.is_empty());
+            assert!(!tool.icon.trim().is_empty());
         }
         for pair in TOOL_CATALOG.windows(2) {
             assert_ne!(pair[0].title, pair[1].title);
