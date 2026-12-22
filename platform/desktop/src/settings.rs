@@ -16,13 +16,19 @@ pub struct WindowGeometry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Preferences {
     sound_enabled: bool,
+    /// Page-turn sound volume as a percentage (0-100). Defaults to 70 so
+    /// flip sounds are softer than full volume out of the box.
+    sound_volume: u8,
     window_geometry: Option<WindowGeometry>,
 }
+
+pub const DEFAULT_SOUND_VOLUME: u8 = 70;
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             sound_enabled: true,
+            sound_volume: DEFAULT_SOUND_VOLUME,
             window_geometry: None,
         }
     }
@@ -46,6 +52,11 @@ impl Preferences {
                         "true" | "1" | "on" => preferences.sound_enabled = true,
                         _ => {}
                     },
+                    "sound-volume" | "sound_volume" => {
+                        if let Ok(volume) = value.trim().parse::<u16>() {
+                            preferences.sound_volume = volume.min(100) as u8;
+                        }
+                    }
                     "window_x" => x = value.trim().parse::<i32>().ok(),
                     "window_y" => y = value.trim().parse::<i32>().ok(),
                     "window_width" => width = value.trim().parse::<u32>().ok(),
@@ -71,7 +82,10 @@ impl Preferences {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut out = format!("sound_enabled={}\n", self.sound_enabled);
+        let mut out = format!(
+            "sound_enabled={}\nsound-volume={}\n",
+            self.sound_enabled, self.sound_volume
+        );
         if let Some(geometry) = self.window_geometry {
             out.push_str(&format!(
                 "window_x={}\nwindow_y={}\nwindow_width={}\nwindow_height={}\n",
@@ -87,6 +101,14 @@ impl Preferences {
 
     pub fn set_sound_enabled(&mut self, enabled: bool) {
         self.sound_enabled = enabled;
+    }
+
+    pub fn sound_volume(&self) -> u8 {
+        self.sound_volume
+    }
+
+    pub fn set_sound_volume(&mut self, volume: u8) {
+        self.sound_volume = volume.min(100);
     }
 
     pub fn window_geometry(&self) -> Option<WindowGeometry> {
@@ -114,6 +136,7 @@ mod tests {
     #[test]
     fn sound_is_enabled_by_default() {
         assert!(Preferences::default().sound_enabled());
+        assert_eq!(Preferences::default().sound_volume(), DEFAULT_SOUND_VOLUME);
         assert_eq!(Preferences::default().window_geometry(), None);
     }
 
@@ -122,6 +145,7 @@ mod tests {
         let path = temp_path("prefs");
         let mut preferences = Preferences::default();
         preferences.set_sound_enabled(false);
+        preferences.set_sound_volume(45);
         let geometry = WindowGeometry {
             x: -420,
             y: 180,
@@ -133,6 +157,7 @@ mod tests {
 
         let loaded = Preferences::load(&path);
         assert!(!loaded.sound_enabled());
+        assert_eq!(loaded.sound_volume(), 45);
         assert_eq!(loaded.window_geometry(), Some(geometry));
         let _ = fs::remove_file(path);
     }
@@ -142,11 +167,12 @@ mod tests {
         let path = temp_path("prefs-bad");
         fs::write(
             &path,
-            "sound_enabled=maybe\nwindow_x=10\nwindow_y=20\nwindow_width=oops\nwindow_height=400\n",
+            "sound_enabled=maybe\nsound-volume=9999x\nwindow_x=10\nwindow_y=20\nwindow_width=oops\nwindow_height=400\n",
         )
         .expect("write preferences");
         let loaded = Preferences::load(&path);
         assert!(loaded.sound_enabled());
+        assert_eq!(loaded.sound_volume(), DEFAULT_SOUND_VOLUME);
         assert_eq!(loaded.window_geometry(), None);
         let _ = fs::remove_file(path);
     }

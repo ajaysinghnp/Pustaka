@@ -61,9 +61,10 @@ feature in `pdfium-render = "=0.9.7"`.
   offers **Copy**, **Highlight**, **Clear**, and yellow/green/pink swatches
   (`Ctrl/Cmd+C` copies too, `Esc` clears). Yellow/green/pink swatches also stay
   visible in the toolbar so a highlight color can be picked before selecting;
-  right-clicking the Highlight toolbar icon opens a color picker anchored to
-  the icon; right-clicking a highlight (or using the Highlight tool) can
-  recolor or remove it. The Highlight tool drags text into a color highlight directly;
+  right-clicking the Highlight toolbar icon (or its corner chevron) opens a
+  color picker anchored to the icon; right-clicking a highlight (or using the
+  Highlight tool) can recolor or remove it. Page-turn sound volume (default
+  70%) is adjustable in the About dialog and persisted in `preferences.txt`. The Highlight tool drags text into a color highlight directly;
   clicking an existing highlight removes it. Saved highlights persist per
   document, follow per-page rotation, and reuse PDFium character geometry
   extracted through the core contract.

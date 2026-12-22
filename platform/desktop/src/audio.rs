@@ -36,8 +36,14 @@ const PAGE_TURN_SOUNDS: [&[u8]; 5] = [
 ];
 
 #[derive(Debug)]
+enum SoundCommand {
+    Play,
+    SetVolume(f32),
+}
+
+#[derive(Debug)]
 pub struct PageTurnSound {
-    sender: Option<SyncSender<()>>,
+    sender: Option<SyncSender<SoundCommand>>,
 }
 
 impl Default for PageTurnSound {
@@ -48,7 +54,7 @@ impl Default for PageTurnSound {
 
 impl PageTurnSound {
     pub fn new() -> Self {
-        let (sender, receiver) = mpsc::sync_channel::<()>(2);
+        let (sender, receiver) = mpsc::sync_channel::<SoundCommand>(4);
         let spawned = thread::Builder::new()
             .name("pustaka-page-sound".to_string())
             .spawn(move || {
@@ -65,9 +71,18 @@ impl PageTurnSound {
                     | 1;
                 let mut last_pick: Option<usize> = None;
 
-                while receiver.recv().is_ok() {
-                    // Coalesce any redundant triggers while a sound is starting.
-                    while receiver.try_recv().is_ok() {}
+                while let Ok(mut command) = receiver.recv() {
+                    // Coalesce redundant play triggers while draining queued
+                    // commands, but always apply volume changes.
+                    while let Ok(queued) = receiver.try_recv() {
+                        if matches!(queued, SoundCommand::SetVolume(_)) {
+                            command = queued;
+                        }
+                    }
+                    if let SoundCommand::SetVolume(volume) = command {
+                        sink.set_volume(volume.clamp(0.0, 1.0));
+                        continue;
+                    }
 
                     // xorshift64; seeded from the clock so each launch starts at a
                     // different point in the sequence.
@@ -103,7 +118,14 @@ impl PageTurnSound {
     /// Request a page-turn sound. Never blocks; playback failures are ignored.
     pub fn play(&self) {
         if let Some(sender) = &self.sender {
-            let _ = sender.try_send(());
+            let _ = sender.try_send(SoundCommand::Play);
+        }
+    }
+
+    /// Set playback volume (0.0-1.0). Never blocks; failures are ignored.
+    pub fn set_volume(&self, volume: f32) {
+        if let Some(sender) = &self.sender {
+            let _ = sender.try_send(SoundCommand::SetVolume(volume.clamp(0.0, 1.0)));
         }
     }
 }

@@ -452,3 +452,25 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - Tool tiles show names only; descriptions are available on hover and on the placeholder.
   - The highlight-color picker must close when the page context menu opens, on Escape, and on outside clicks (handled in Slint).
+
+## D-025 — Tools menu, welcome drop box, popup highlight picker, and sound volume preference
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** The previous custom highlight-color overlay was not reliably visible from the toolbar icon, tool placeholders still carried a Back button although the tools rail is always on the same page, the welcome header duplicated the reader's Open PDF entry next to About, there was no drag-and-drop way to open a file, and page-flip sound had only an on/off toggle at full volume.
+- **Decision:**
+  - Replace the custom highlight-picker overlay with a real Slint `PopupWindow` anchored to the Highlight button (below it for top/left docks, above it for bottom/floating, shifted left for the right dock), opened by right-click on the icon or by a new corner chevron affordance that is left-clickable. Close-on-click policy dismisses it on outside click/Esc; rows reuse the native menu-row component and close the popup on selection.
+  - Add a native **Tools** menu bar entry listing Flipbook Reader plus all placeholder tools. From the reader it first returns to the welcome page (closing the document, which saves its reading position); placeholder tools then show in the welcome container, and Flipbook Reader opens the file dialog from the welcome page.
+  - Remove the placeholder Back button: re-clicking the selected tile (or its Tools-menu entry) toggles the container back to recent documents; Esc still closes the placeholder.
+  - Welcome header: About becomes an icon-only button with a hover tooltip, and the header Open PDF button is removed (File/Open PDF, Ctrl/Cmd+O, the drop box, and the Flipbook tile remain).
+  - Recent panel gains a drag-and-drop box (Slint `DropArea` as parent so drag events reach it under the click TouchArea): dropping a `.pdf` opens it (`DataTransfer::file_paths` checked in a pure callback), clicking opens the file selector, and `has-drag` highlights the box.
+  - Persist page-turn sound volume (percent, default 70) in `preferences.txt` (`sound-volume`) via `Preferences`, apply it through `PageTurnSound::set_volume` on the audio thread, and expose a slider in the About dialog. The existing mute toggle is unchanged.
+- **Why:**
+  - A `PopupWindow` is positioned and dismissed by the windowing layer, so the picker cannot be mis-anchored or stuck under chrome; the chevron makes the dropdown discoverable without relying on right-click alone.
+  - Menu + tiles + drop box give three consistent ways into the same open/tool flows.
+- **Alternatives considered:**
+  - **Keep the custom overlay and debug its anchoring** — rejected; the popup primitive removes the whole class of positioning problems.
+  - **Separate volume-only settings window** — rejected for now; the About dialog already hosts app preferences-adjacent content.
+- **Consequences:**
+  - `IconButton` gains an optional chevron affordance and a children slot (for the popup).
+  - Dropping non-PDF files onto the box is rejected by `can-drop` (no highlight, no action).

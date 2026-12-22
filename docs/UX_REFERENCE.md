@@ -113,8 +113,9 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   selection so the next highlight color can be chosen up front. The Highlight
   tool drags text directly into a color highlight; clicking an existing
   highlight removes it, and right-clicking a highlight recolors or removes it.
-  Right-clicking the Highlight toolbar icon opens a small color picker menu
-  (yellow/green/pink, check mark on the active color) anchored to the icon.
+  Right-clicking the Highlight toolbar icon (or its corner chevron) opens a
+  small color picker menu (yellow/green/pink, check mark on the active
+  color) anchored to the icon.
   Highlights persist per document and follow page rotation.
 - In-app page context menu: right-clicking a page opens a native-style menu
   at the click for that page/target (flat translucent card, plain text rows
@@ -130,6 +131,15 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   opens a multiline editor; the comments panel lists all comments for the
   document with Go/Edit/Delete actions. Comments persist per document in
   `comments.txt` and follow page rotation.
+- Welcome page: the header has an icon-only About button (tooltip on hover);
+  the Recent documents panel starts with a drag-and-drop box ("Drag & drop a
+  PDF here · or click to browse") — dropping a PDF opens it, clicking opens
+  the file selector. The native **Tools** menu lists every tool; choosing one
+  leaves the reader for the welcome page and shows its placeholder (or opens
+  the file dialog for Flipbook Reader).
+- Page-turn sound volume: adjustable in the About dialog (slider, percent),
+  persisted in `preferences.txt` (`sound-volume`, default 70%); the toolbar
+  sound button still mutes/unmutes.
 - Window location memory: the desktop app reopens at its previous screen
   position and size (unless it exited fullscreen), persisted in
   `preferences.txt`.

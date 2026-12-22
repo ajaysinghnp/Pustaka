@@ -447,6 +447,8 @@ impl AppState {
         let reading_positions = ReadingPositions::load(&paths.reading_positions_path());
         let highlight_store = HighlightStore::load(&paths.highlights_path());
         let comment_store = CommentStore::load(&paths.comments_path());
+        let sound = PageTurnSound::new();
+        sound.set_volume(f32::from(preferences.sound_volume()) / 100.0);
 
         Self {
             engine,
@@ -462,7 +464,7 @@ impl AppState {
             comment_store,
             document_key: None,
             clipboard: SystemClipboard,
-            sound: PageTurnSound::new(),
+            sound,
             flip: None,
             title: "Pustaka".to_string(),
             author: String::new(),
@@ -1756,6 +1758,43 @@ fn set_highlight_color(ui: &MainWindow, state: &mut AppState, kind: i32) {
     push_text_overlays(ui, state);
 }
 
+/// Tools-menu activation: leaving the reader for the welcome page first
+/// (for placeholder tools), or opening the file dialog for the reader tool.
+fn open_tool_from_menu(ui: &MainWindow, state: &mut AppState, index: i32) {
+    let Ok(index) = usize::try_from(index) else {
+        return;
+    };
+    let Some(tool) = TOOL_CATALOG.get(index) else {
+        return;
+    };
+    if tool.ready {
+        if state.session.is_some() {
+            close_document(ui, state);
+            return;
+        }
+        if let Some(path) = state.dialog.pick_pdf() {
+            open_path(ui, state, path);
+        }
+        return;
+    }
+    if state.session.is_some() {
+        close_document(ui, state);
+    }
+    open_tool_placeholder(ui, state, index as i32);
+}
+
+fn set_sound_volume(ui: &MainWindow, state: &mut AppState, percent: f32) {
+    let volume = percent.round().clamp(0.0, 100.0) as u8;
+    state.preferences.set_sound_volume(volume);
+    state.sound.set_volume(f32::from(volume) / 100.0);
+    ui.set_sound_volume(i32::from(volume));
+    let _ = state.paths.ensure();
+    if let Err(error) = state.preferences.save(&state.paths.preferences_path()) {
+        state.status = format!("Could not save settings: {error}");
+        ui.set_status_text(state.status.clone().into());
+    }
+}
+
 fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
     let Ok(index) = usize::try_from(index) else {
         return;
@@ -1764,6 +1803,12 @@ fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
         return;
     };
     if tool.ready {
+        return;
+    }
+    // Choosing the already-selected tool again returns the container to
+    // the recent-documents list (there is no separate Back navigation).
+    if state.active_tool == Some(index) && ui.get_tool_page_open() {
+        close_tool_placeholder(ui, state);
         return;
     }
     state.active_tool = Some(index);
@@ -1991,6 +2036,7 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     ui.set_app_license(env!("CARGO_PKG_LICENSE").into());
     ui.set_app_repository("github.com/ajaysinghnp/Pustaka".into());
     ui.set_sound_enabled(state.preferences.sound_enabled());
+    ui.set_sound_volume(i32::from(state.preferences.sound_volume()));
     let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
         state.comments_open = false;
         state.comment_editor = None;
@@ -3324,6 +3370,66 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
                     open_tool_placeholder(&ui, &mut state, index);
+                }
+            }
+        }
+    });
+
+    ui.on_tool_menu_clicked({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    open_tool_from_menu(&ui, &mut state, index);
+                }
+            }
+        }
+    });
+
+    ui.on_set_sound_volume({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |percent| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    set_sound_volume(&ui, &mut state, percent);
+                }
+            }
+        }
+    });
+
+    // Pure check used by DropArea::can-drop while a drag hovers: accept
+    // only drops carrying at least one .pdf file path.
+    ui.on_drop_can_accept(|transfer| {
+        transfer.file_paths().is_ok_and(|paths| {
+            paths.into_iter().any(|path| {
+                path.extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+            })
+        })
+    });
+
+    ui.on_drop_files({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |transfer| {
+            let path = transfer
+                .file_paths()
+                .ok()
+                .and_then(|mut paths| {
+                    paths.find(|path| {
+                        path.extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                    })
+                })
+                .map(Path::to_path_buf);
+            let Some(path) = path else {
+                return;
+            };
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    open_path(&ui, &mut state, path);
                 }
             }
         }
