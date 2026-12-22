@@ -6,6 +6,7 @@
 
 pub mod audio;
 pub mod clipboard;
+pub mod comments;
 pub mod dialogs;
 pub mod highlights;
 pub mod paths;
@@ -15,9 +16,10 @@ pub mod settings;
 
 pub use audio::PageTurnSound;
 pub use clipboard::{SystemClipboard, TextClipboard};
+pub use comments::CommentStore;
 pub use dialogs::{FileDialog, RfdFileDialog};
 pub use highlights::HighlightStore;
 pub use paths::AppPaths;
 pub use reading_positions::{ReadingPosition, ReadingPositions};
 pub use recent::RecentFiles;
-pub use settings::Preferences;
+pub use settings::{Preferences, WindowGeometry};

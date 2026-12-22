@@ -38,26 +38,44 @@ feature in `pdfium-render = "=0.9.7"`.
 
 - **Welcome/home page** on launch: a scrollable tools launcher (Flipbook Reader
   marked "Ready"; Merge, Split, Compress, OCR/Scan, Organize Pages, Convert
-  PDF, Extract Text, Print, Protect/Unlock, Sign & Fill, Redact, Add Watermark,
-  and Page Numbers marked "Soon") plus a recent-documents list. Each Soon tool
-  opens a template/placeholder page listing its planned capabilities (no
-  functionality yet). The built-in 12-page **demo document** from
-  `shared/fixtures/demo.pdf` is always the first recent item; up to four saved
-  recent files follow. Clicking any entry opens it.
+  PDF, Import PDF, Export PDF, Extract Text, Print, Protect/Unlock, Sign & Fill,
+  Redact, Add Watermark, and Page Numbers marked "Soon") plus a
+  recent-documents list. Each Soon tool opens a template/placeholder page
+  listing its planned capabilities (no functionality yet). The built-in
+  12-page **demo document** from `shared/fixtures/demo.pdf` is always the first
+  recent item; up to four saved recent files follow. Clicking any entry opens
+  it.
 - **Open PDF** via native dialog; real local PDFs load through PDFium and are
   saved to recent files. **File > Home** closes the document and returns to the
   welcome page.
-- **Resume reading position**: the last stable location (front cover, spread,
-  page, or back cover) is saved per document and restored when the same PDF is
-  reopened, including across app restarts. Positions are stored by canonical
-  path in the app data directory.
+- **Resume reading position and window location**: the last stable location
+  (front cover, spread, page, or back cover) is saved per document and restored
+  when the same PDF is reopened, including across app restarts. Positions are
+  stored by canonical path in the app data directory. The app window also
+  remembers its physical screen position and size across starts in
+  `preferences.txt` (fullscreen bounds are not saved over windowed bounds).
 - **Text selection, copy, and highlighting**: arm the Select tool in the toolbar
   and drag across page text for a blue selection; the floating selection bar
   offers **Copy**, **Highlight**, **Clear**, and yellow/green/pink swatches
-  (`Ctrl/Cmd+C` copies too, `Esc` clears). The Highlight tool drags text into a
-  color highlight directly; clicking an existing highlight removes it. Saved
-  highlights persist per document, follow per-page rotation, and reuse PDFium
-  character geometry extracted through the core contract.
+  (`Ctrl/Cmd+C` copies too, `Esc` clears). Yellow/green/pink swatches also stay
+  visible in the toolbar so a highlight color can be picked before selecting;
+  right-clicking a highlight (or using the Highlight tool) can recolor or
+  remove it. The Highlight tool drags text into a color highlight directly;
+  clicking an existing highlight removes it. Saved highlights persist per
+  document, follow per-page rotation, and reuse PDFium character geometry
+  extracted through the core contract.
+- **In-app page context menu**: right-click a page to open a menu anchored at
+  the click for that clicked page and target. Actions include rotating that page
+  left/right, choosing/recoloring the highlight color, removing the clicked
+  highlight, clearing highlights on that page, clearing all document
+  highlights, and adding/editing/deleting a comment at that point. Click outside
+  or press `Esc` to close it.
+- **Page comments**: choose the Comment tool and click a page to attach a
+  comment (or right-click > Add comment here). Comments are saved per document
+  in `comments.txt`, shown as numbered pins on the page, and listed in the
+  comments panel (toolbar/Edit menu) where they can be jumped to, edited, or
+  deleted. Clicking a pin opens the multiline editor; changes persist across
+  restarts and follow per-page rotation.
 - Metadata title/author and page count; encrypted PDFs report a password error.
 - Single-page / two-page spread auto layout (breakpoint 906 logical px).
 - Hardcover book shell with synthetic front and back covers built from
@@ -128,19 +146,29 @@ feature in `pdfium-render = "=0.9.7"`.
 
 ## Layout
 
-- `ui/main.slint` — window, welcome page, grouped toolbar, search drawer,
-  About dialog, book stage, status bar.
+- `ui/main.slint` — window, welcome page, grouped toolbar, search/comments
+  drawers, page context menu, comment editor, About dialog, book stage, status
+  bar.
 - `src/app.rs` — welcome/tools/recents models, engine/session wiring, reading-
-  position restore/save, search drawer, selection/copy/highlight state,
-  explicit per-page rotation, page cache, rendering to Slint images.
-- `src/main.rs` — bootstrap + shared 16 ms timer.
+  position and window-geometry persistence, search drawer, selection/copy/
+  highlight state, comments/context-menu state, explicit per-page rotation,
+  page cache, rendering to Slint images.
+- `src/main.rs` — bootstrap, geometry restore, shared 16 ms timer, exit persist.
+
+### Persistence files (app data directory)
+
+- `recent-files.txt` — recently opened PDF paths.
+- `reading-positions.txt` — per-document last stable reading position.
+- `highlights.txt` — per-document text highlight ranges and colors.
+- `comments.txt` — per-document anchored page comments.
+- `preferences.txt` — page-turn sound enabled flag and window position/size.
 
 ## Next steps
 
 1. Add background prefetch for adjacent pages and loading indicators.
 2. Add TOC panel (backend already exposes outlines) and thumbnail strip.
 3. Refine the page turn with a curl/3D mesh and add drag-to-turn.
-4. Implement the placeholder PDF tools (starting with Merge/Split/Compress/OCR)
-   and their template pages.
+4. Implement the placeholder PDF tools (starting with Merge/Split/Compress/
+   Import/Export/OCR); their template pages are already wired.
 5. Improve fit-width/fit-page zoom modes.
 6. Bundle libpdfium and package installers for Windows/macOS/Linux.

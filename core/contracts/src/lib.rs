@@ -365,6 +365,22 @@ pub struct TextHighlight {
     pub color: HighlightColor,
 }
 
+/// Stable per-document identifier for a comment annotation.
+pub type CommentId = u64;
+
+/// A user comment attached to a location on a page. The anchor coordinates are
+/// display-normalized `[0, 1]` top-left page coordinates in the page's
+/// intrinsic orientation (before shell-side extra rotation), so comments stay
+/// anchored when the page is rotated or zoomed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageComment {
+    pub id: CommentId,
+    pub page_index: PageIndex,
+    pub x: f32,
+    pub y: f32,
+    pub text: String,
+}
+
 /// How pages are displayed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ViewMode {

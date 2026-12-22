@@ -15,6 +15,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let state = Rc::new(RefCell::new(app::AppState::new()));
 
     app::wire(&ui, state.clone());
+    app::restore_window_geometry(&ui, &state.borrow());
 
     {
         let mut state = state.borrow_mut();
@@ -37,6 +38,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let result = ui.run();
     if let Ok(mut state) = state.try_borrow_mut() {
+        app::persist_window_geometry(&ui, &mut state);
         app::persist_state(&mut state);
     }
     drop(timer);

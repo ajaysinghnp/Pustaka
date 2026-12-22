@@ -103,11 +103,14 @@ Actions (initial):
   the document handle and returns no matches.
 
 ### Shell persistence note
-Reading positions and text highlights are platform-shell data, not core
-document state. Desktop stores them in the app data directory keyed by
-canonical document path (and a stable key for the bundled demo) and restores a
-position through `GoToPage` (plus `NextPage` for the synthetic back cover).
-Mobile/web shells should follow the same contract semantics.
+Reading positions, text highlights, and page comments are platform-shell data,
+not core document state. Desktop stores them in the app data directory keyed by
+canonical document path (and a stable key for the bundled demo): reading
+positions in `reading-positions.txt`, highlights in `highlights.txt`, and
+comments in `comments.txt`. It restores a position through `GoToPage` (plus
+`NextPage` for the synthetic back cover). Window position/size and the sound
+preference live in `preferences.txt` because they are app-window settings, not
+document data. Mobile/web shells should follow the same contract semantics.
 
 ### 6. Page text, selection & highlights (Phase 1.x — desktop implementation)
 - `page_text(handle, page_index) -> PageText`
@@ -133,6 +136,10 @@ Mobile/web shells should follow the same contract semantics.
   (demo/empty pages return an empty `PageText`). Shells rotate normalized
   selection/highlight rects with `NormalizedRect::rotated_clockwise` to match
   extra per-page rotation.
+- `CommentId` (`u64`) and `PageComment { id, page_index, x, y, text }` —
+  persisted page annotation contract type. `(x, y)` is a normalized top-left
+  anchor in intrinsic page space (before shell-side extra rotation); shells
+  rotate the anchor for display and own per-document comment storage.
 
 ### 7. Events
 - `document_loaded`

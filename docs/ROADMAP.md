@@ -59,8 +59,10 @@
 - [x] Page-turn sound with toolbar/`M` toggle and persisted preference.
 - [x] Welcome/home page with tools launcher and recent documents (built-in
   sample first; up to four saved recent files; **File > Home** returns to it).
-  Tools launcher lists Flipbook Reader (Ready) plus common PDF tools with
-  template/placeholder pages describing planned capabilities.
+  Tools launcher lists Flipbook Reader (Ready) plus common PDF tools (Merge,
+  Split, Compress, Export/Convert, Import, OCR/Scan, Organize Pages, Extract
+  Text, Print, Protect/Unlock, Sign & Fill, Redact, Watermark, Page Numbers)
+  with template/placeholder pages describing planned capabilities.
 - [ ] Thumbnail strip/panel.
 - [ ] TOC/outline panel (outline data already exposed by core).
 
@@ -68,6 +70,8 @@
 - [ ] Error handling and loading states.
 - [x] Resume last page/document (reading positions persist per document and
   restore across restarts; recent file list is on the home page).
+- [x] Remember app window position and size across restarts (stored in
+  `preferences.txt`, skipped while fullscreen).
 - [ ] App icon/branding.
 - [ ] Package/build for Windows/macOS/Linux.
 - [ ] Smoke test checklist per OS.
@@ -75,9 +79,11 @@
 ## Phase 1.x — Desktop enhancements
 - [x] Text search (document-wide search drawer, match case/whole word, counts, result snippets, page-jump navigation, and normalized highlight overlays).
 - [x] Text selection/copy (page text geometry in core, drag selection with caret hit-testing, floating selection actions, native clipboard copy, `Ctrl/Cmd+C`).
-- [x] Text highlighting (persistent yellow/green/pink highlight tool, click-to-remove, selection-bar highlight action, rotation-aware overlay rendering).
+- [x] Text highlighting (persistent yellow/green/pink highlight tool, always-visible color swatches before selection, selection-bar highlight action, in-place recolor, click/context remove, rotation-aware overlay rendering).
+- [x] In-app page context menu anchored at the clicked page point (rotate clicked page, recolor/remove highlight, clear page/all highlights, add/edit/delete comment).
+- [x] Page comments tool with persistent per-document comments (`comments.txt`), numbered page pins, comments panel with jump/edit/delete, and multiline editor dialog.
 - [x] Explicit individual page rotation picker (left/right pages separately; status/menu/keyboard parity).
-- [x] Welcome template/placeholder pages for common PDF tools (Merge, Split, Compress, OCR/Scan, Organize Pages, Convert, Extract Text, Print, Protect, Sign & Fill, Redact, Watermark, Page Numbers).
+- [x] Welcome template/placeholder pages for common PDF tools (Merge, Split, Compress, Import PDF, Export PDF/Convert, OCR/Scan, Organize Pages, Extract Text, Print, Protect, Sign & Fill, Redact, Watermark, Page Numbers).
 - [ ] Print (placeholder template page present).
 - [x] Rotate view (per-page rotate left/right; document-wide view rotation remains a core action).
 - [ ] Dark/light theme.

@@ -13,6 +13,19 @@ export struct SearchResult {
     snippet: string,
 }
 
+export struct CommentPin {
+    index: int,
+    x: float,
+    y: float,
+    label: string,
+}
+
+export struct CommentItem {
+    page: string,
+    text: string,
+    detail: string,
+}
+
 export struct HighlightRect {
     x: float,
     y: float,
@@ -1002,6 +1015,263 @@ component ClosedHardcover inherits Rectangle {
     }
 }
 
+component HighlightSwatch inherits Rectangle {
+    in property <bool> selected: false;
+    in property <color> swatch: #ffe052;
+    in property <color> outline: #f5c542;
+    in property <string> tip: "Highlight color";
+    in property <bool> show-tip: true;
+    callback clicked();
+
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.swatch;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? #ffffff : root.outline;
+
+    if root.show-tip : Tooltip {
+        text: @markdown("\{root.tip}");
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CommentRow inherits Rectangle {
+    in property <string> page-label;
+    in property <string> detail;
+    in property <string> text;
+    callback go();
+    callback edit();
+    callback remove();
+
+    height: 122px;
+    border-radius: 9px;
+    background: #1d2530;
+    border-width: 1px;
+    border-color: #303c4c;
+    clip: true;
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 4px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            cross-axis-alignment: center;
+
+            Text {
+                text: root.page-label;
+                color: #d9b070;
+                font-size: 10px;
+                font-weight: 700;
+                letter-spacing: 0.5px;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                background: transparent;
+            }
+
+            Text {
+                text: root.detail;
+                color: #6f7c8e;
+                font-size: 10px;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: #dbe3ee;
+            font-size: 11px;
+            wrap: word-wrap;
+            max-lines: 3;
+            overflow: elide;
+            vertical-stretch: 1;
+        }
+
+        HorizontalLayout {
+            spacing: 5px;
+
+            ToolButton {
+                text: "Go";
+                height: 25px;
+                horizontal-stretch: 1;
+                clicked => { root.go(); }
+            }
+            ToolButton {
+                text: "Edit";
+                height: 25px;
+                horizontal-stretch: 1;
+                clicked => { root.edit(); }
+            }
+            ToolButton {
+                text: "Delete";
+                height: 25px;
+                horizontal-stretch: 1;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+component CommentEditorDialog inherits Rectangle {
+    in-out property <string> draft: "";
+    in property <string> title: "Add comment";
+    in property <string> context: "";
+    in property <string> error: "";
+    in property <int> focus-tick: 0;
+    callback save(string);
+    callback cancel();
+
+    x: 0px;
+    y: 0px;
+    width: 100%;
+    height: 100%;
+    background: #000000a8;
+
+    init => {
+        if (root.focus-tick > 0) {
+            input.focus();
+        }
+    }
+
+    changed focus-tick => {
+        if (root.focus-tick > 0) {
+            input.focus();
+        }
+    }
+
+    TouchArea {
+        clicked => { root.cancel(); }
+    }
+
+    Rectangle {
+        width: min(470px, parent.width - 48px);
+        height: min(350px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 14px;
+        background: @linear-gradient(155deg, #1c232f 0%, #12171e 100%);
+        border-width: 1px;
+        border-color: #3d4a5c;
+        drop-shadow-color: #000000c0;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 14px;
+        clip: true;
+
+        TouchArea { }
+
+        VerticalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 16px;
+            padding-bottom: 14px;
+            spacing: 9px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                cross-axis-alignment: center;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+
+                    Text {
+                        text: root.title;
+                        color: #f4ede1;
+                        font-size: 16px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        text: root.context;
+                        color: #8f9eb0;
+                        font-size: 11px;
+                    }
+                }
+
+                ToolButton {
+                    text: "Close";
+                    width: 58px;
+                    height: 28px;
+                    clicked => { root.cancel(); }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: 8px;
+                background: #0d1218;
+                border-width: 1px;
+                border-color: input.has-focus ? #6f9bd4 : #344150;
+                clip: true;
+
+                input := TextInput {
+                    x: 11px;
+                    y: 9px;
+                    width: parent.width - 22px;
+                    height: parent.height - 18px;
+                    text <=> root.draft;
+                    color: #eef2f8;
+                    font-size: 13px;
+                    single-line: false;
+                    wrap: word-wrap;
+                    selection-background-color: #3e6091;
+                    selection-foreground-color: #ffffff;
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape) {
+                            root.cancel();
+                            return accept;
+                        }
+                        if (event.text == Key.Return && (event.modifiers.control || event.modifiers.meta)) {
+                            root.save(root.draft);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+
+            if root.error != "" : Text {
+                text: root.error;
+                color: #ff9898;
+                font-size: 11px;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+
+                ToolButton {
+                    text: "Cancel";
+                    width: 72px;
+                    height: 30px;
+                    clicked => { root.cancel(); }
+                }
+
+                ToolButton {
+                    text: "Save comment";
+                    primary: true;
+                    width: 114px;
+                    height: 30px;
+                    clicked => { root.save(root.draft); }
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Welcome page components
 // ---------------------------------------------------------------------------
@@ -1236,6 +1506,32 @@ export component MainWindow inherits Window {
     in-out property <int> highlight-color: 0;
     in-out property <bool> selection-active: false;
     in-out property <bool> has-right-page: false;
+    in-out property <bool> has-any-highlights: false;
+
+    // Page comment pins, persisted comment list, and editor dialog.
+    in-out property <[CommentPin]> left-comments;
+    in-out property <[CommentPin]> right-comments;
+    in-out property <[CommentItem]> comment-items;
+    in-out property <bool> comments-open: false;
+    in-out property <string> comment-draft: "";
+    in-out property <bool> comment-editor-open: false;
+    in-out property <string> comment-editor-title: "Add comment";
+    in-out property <string> comment-editor-context: "";
+    in-out property <string> comment-editor-error: "";
+    in-out property <int> comment-editor-focus-tick: 0;
+
+    // In-app page context menu (positioned at the right-click point).
+    in-out property <bool> context-menu-open: false;
+    in-out property <float> context-menu-x: 0.0;
+    in-out property <float> context-menu-y: 0.0;
+    in-out property <string> context-page-label: "";
+    in-out property <bool> context-can-rotate: false;
+    in-out property <bool> context-has-highlight: false;
+    in-out property <int> context-highlight-color: 0;
+    in-out property <bool> context-has-comment: false;
+    in-out property <string> context-comment-preview: "";
+    in-out property <bool> context-has-page-highlights: false;
+    in-out property <bool> context-has-any-highlights: false;
 
     // Explicit per-page rotation picker.
     in-out property <bool> show-rotate-menu: false;
@@ -1320,6 +1616,25 @@ export component MainWindow inherits Window {
     callback copy-selection();
     callback highlight-selection();
     callback clear-selection();
+    callback clear-all-highlights();
+    callback context-open(int, float, float, float, float);
+    callback context-close();
+    callback context-rotate(bool);
+    callback context-color(int);
+    callback context-remove-highlight();
+    callback context-clear-page-highlights();
+    callback context-clear-all-highlights();
+    callback context-add-comment();
+    callback context-edit-comment();
+    callback context-delete-comment();
+    callback comment-place(int, float, float);
+    callback comment-pin-clicked(int);
+    callback comments-toggle();
+    callback comment-edit(int);
+    callback comment-delete(int);
+    callback comment-go(int);
+    callback comment-editor-save(string);
+    callback comment-editor-cancel();
     callback tool-clicked(int);
     callback tool-page-close();
     callback toggle-fullscreen();
@@ -1334,6 +1649,27 @@ export component MainWindow inherits Window {
     callback search-prev();
     callback search-result-clicked(int);
     callback quit-app();
+
+    // Translate a window-space pointer position into the clicked visible page
+    // and ask Rust to open the context menu there.
+    function open-context-from-pointer(abs-x: length, abs-y: length) {
+        if (root.welcome || root.flipping || root.closed-single || root.single-transition) {
+            return;
+        }
+        let page-x = abs-x - page.absolute-position.x;
+        let page-y = abs-y - page.absolute-position.y;
+        let on-right = root.open-spread && root.has-right-page && page-x >= page.spine-x;
+        let side = on-right ? 1 : 0;
+        let local-x = on-right ? page-x - page.spine-x : page-x;
+        let page-width = on-right ? page.right-width : page.unit-width;
+        root.context-open(
+            side,
+            local-x / page-width,
+            page-y / page.height,
+            abs-x / 1px,
+            abs-y / 1px
+        );
+    }
 
     MenuBar {
         Menu {
@@ -1381,6 +1717,17 @@ export component MainWindow inherits Window {
                 title: "Close Search";
                 enabled: root.search-open;
                 activated => { root.search-close(); keys.focus(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Comments Panel";
+                enabled: !root.welcome;
+                activated => { root.comments-toggle(); keys.focus(); }
+            }
+            MenuItem {
+                title: "Clear All Highlights";
+                enabled: !root.welcome && root.has-any-highlights;
+                activated => { root.clear-all-highlights(); keys.focus(); }
             }
         }
 
@@ -1489,6 +1836,14 @@ export component MainWindow inherits Window {
         }
         key-pressed(event) => {
             if (event.text == Key.Escape) {
+                if (root.comment-editor-open) {
+                    root.comment-editor-cancel();
+                    return accept;
+                }
+                if (root.context-menu-open) {
+                    root.context-close();
+                    return accept;
+                }
                 if (root.show-about) {
                     root.show-about = false;
                     return accept;
@@ -1503,6 +1858,10 @@ export component MainWindow inherits Window {
                 }
                 if (root.tool-page-open) {
                     root.tool-page-close();
+                    return accept;
+                }
+                if (root.comments-open) {
+                    root.comments-toggle();
                     return accept;
                 }
                 if (root.search-open) {
@@ -2592,6 +2951,24 @@ export component MainWindow inherits Window {
                             lift: page.closed-lift;
                         }
 
+                        // Right-click context surface for the open page area.
+                        // Hit targets and text surfaces below are declared later
+                        // (above it) and forward right-clicks themselves.
+                        TouchArea {
+                            x: 0px;
+                            y: 0px;
+                            width: 100%;
+                            height: 100%;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
+                        }
+
                         // -----------------------------------------------
                         // Hit targets: four hardcover corners + both outer
                         // side edges. They extend over the board overhang so
@@ -2605,6 +2982,14 @@ export component MainWindow inherits Window {
                             enabled: root.can-next && !root.flipping && !root.pan-mode-active;
                             mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
                         }
 
                         prev-edge-zone := TouchArea {
@@ -2615,6 +3000,14 @@ export component MainWindow inherits Window {
                             enabled: root.can-prev && !root.flipping && !root.pan-mode-active;
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
                         }
 
                         next-top-corner := TouchArea {
@@ -2625,6 +3018,14 @@ export component MainWindow inherits Window {
                             enabled: root.can-next && !root.flipping && !root.pan-mode-active;
                             mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
                         }
 
                         next-bottom-corner := TouchArea {
@@ -2635,6 +3036,14 @@ export component MainWindow inherits Window {
                             enabled: root.can-next && !root.flipping && !root.pan-mode-active;
                             mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
                         }
 
                         prev-top-corner := TouchArea {
@@ -2645,6 +3054,14 @@ export component MainWindow inherits Window {
                             enabled: root.can-prev && !root.flipping && !root.pan-mode-active;
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
                         }
 
                         prev-bottom-corner := TouchArea {
@@ -2655,6 +3072,14 @@ export component MainWindow inherits Window {
                             enabled: root.can-prev && !root.flipping && !root.pan-mode-active;
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
                         }
 
                         // Text selection/highlight drag surface. Only active
@@ -2674,7 +3099,12 @@ export component MainWindow inherits Window {
                                 height: 100%;
                                 mouse-cursor: text;
                                 pointer-event(event) => {
-                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                        root.open-context-from-pointer(
+                                            self.absolute-position.x + self.mouse-x,
+                                            self.absolute-position.y + self.mouse-y
+                                        );
+                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
                                         root.selecting = true;
                                         root.selection-begin(
                                             0,
@@ -2706,7 +3136,12 @@ export component MainWindow inherits Window {
                                 height: 100%;
                                 mouse-cursor: text;
                                 pointer-event(event) => {
-                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                        root.open-context-from-pointer(
+                                            self.absolute-position.x + self.mouse-x,
+                                            self.absolute-position.y + self.mouse-y
+                                        );
+                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
                                         root.selecting = true;
                                         root.selection-begin(
                                             1,
@@ -2727,6 +3162,147 @@ export component MainWindow inherits Window {
                                         );
                                         root.selecting = false;
                                         root.selection-end();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Comment placement surface: active with the Comment tool.
+                    // Left-click attaches a comment at the clicked point; a
+                    // marker declared below stays clickable to edit it.
+                    if root.tool-mode == 3 && !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        background: transparent;
+
+                        TouchArea {
+                            x: 0px;
+                            y: 0px;
+                            width: page.unit-width;
+                            height: 100%;
+                            mouse-cursor: crosshair;
+                            clicked => {
+                                root.comment-place(
+                                    0,
+                                    self.mouse-x / self.width,
+                                    self.mouse-y / self.height
+                                );
+                            }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
+                        }
+
+                        if root.open-spread && root.has-right-page : TouchArea {
+                            x: page.spine-x;
+                            y: 0px;
+                            width: page.right-width;
+                            height: 100%;
+                            mouse-cursor: crosshair;
+                            clicked => {
+                                root.comment-place(
+                                    1,
+                                    self.mouse-x / self.width,
+                                    self.mouse-y / self.height
+                                );
+                            }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    if !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        background: transparent;
+
+                        for c[i] in root.left-comments : Rectangle {
+                            x: page.unit-width * c.x - 11px;
+                            y: page.height * c.y - 11px;
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 11px;
+                            background: #e7bd79;
+                            border-width: 1.5px;
+                            border-color: #fff1d0;
+                            drop-shadow-color: #00000080;
+                            drop-shadow-blur: 6px;
+                            drop-shadow-offset-y: 2px;
+
+                            Text {
+                                text: c.label;
+                                color: #2a1c0c;
+                                font-size: 10px;
+                                font-weight: 800;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.comment-pin-clicked(c.index); }
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                        root.open-context-from-pointer(
+                                            self.absolute-position.x + self.mouse-x,
+                                            self.absolute-position.y + self.mouse-y
+                                        );
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.open-spread && root.has-right-page : Rectangle {
+                            background: transparent;
+
+                            for c[i] in root.right-comments : Rectangle {
+                                x: page.spine-x + page.right-width * c.x - 11px;
+                                y: page.height * c.y - 11px;
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 11px;
+                                background: #e7bd79;
+                                border-width: 1.5px;
+                                border-color: #fff1d0;
+                                drop-shadow-color: #00000080;
+                                drop-shadow-blur: 6px;
+                                drop-shadow-offset-y: 2px;
+
+                                Text {
+                                    text: c.label;
+                                    color: #2a1c0c;
+                                    font-size: 10px;
+                                    font-weight: 800;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.comment-pin-clicked(c.index); }
+                                    pointer-event(event) => {
+                                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                            root.open-context-from-pointer(
+                                                self.absolute-position.x + self.mouse-x,
+                                                self.absolute-position.y + self.mouse-y
+                                            );
+                                        }
                                     }
                                 }
                             }
@@ -2967,6 +3543,20 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M4 5 H20 V16 H10.5 L6 20 V16 H4 Z M7.5 9.5 H16.5 M7.5 12.5 H13.5";
+                            tip: root.comments-open
+                                ? "Close comments panel (Esc)"
+                                : "Document comments (\{root.comment-items.length})";
+                            active: root.comments-open;
+                            enabled: !root.welcome;
+                            clicked => {
+                                root.comments-toggle();
+                                keys.focus();
+                            }
+                        }
                     }
 
                     // Page navigation.
@@ -3065,7 +3655,9 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    // Text tools: drag-select/copy, highlight.
+                    // Text tools: drag-select/copy, highlight, and comments.
+                    // Highlight color swatches stay visible before selecting
+                    // text so a color can be chosen up front.
                     ToolGroup {
                         vertical: toolbar.vertical;
 
@@ -3087,7 +3679,7 @@ export component MainWindow inherits Window {
                             vertical: toolbar.vertical;
                             icon: "M4 20 L4 16 L14 6 L18 10 L8 20 Z M12.5 7.5 L16.5 11.5";
                             tip: root.tool-mode == 2
-                                ? "Highlight tool (on) · drag text; click highlight to remove"
+                                ? "Highlight tool (on) · drag text; right-click a highlight to recolor or remove"
                                 : "Highlight tool (drag text to highlight)";
                             active: root.tool-mode == 2;
                             enabled: !root.welcome && !root.flipping;
@@ -3095,6 +3687,70 @@ export component MainWindow inherits Window {
                                 root.set-tool(root.tool-mode == 2 ? 0 : 2);
                                 keys.focus();
                             }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M4 5 H20 V16 H10 L5 20 V16 H4 Z";
+                            tip: root.tool-mode == 3
+                                ? "Comment tool (on) · click a page to attach a comment"
+                                : "Comment tool (click a page to attach a comment)";
+                            active: root.tool-mode == 3;
+                            enabled: !root.welcome && !root.flipping;
+                            clicked => {
+                                root.set-tool(root.tool-mode == 3 ? 0 : 3);
+                                keys.focus();
+                            }
+                        }
+
+                        // In a vertical dock, stack the swatches side by
+                        // side so the text-tools group stays compact.
+                        if toolbar.vertical : HorizontalLayout {
+                            spacing: 3px;
+
+                            HighlightSwatch {
+                                selected: root.highlight-color == 0;
+                                swatch: #ffe052;
+                                outline: #f5c542;
+                                tip: "Yellow highlight";
+                                clicked => { root.highlight-color-changed(0); }
+                            }
+                            HighlightSwatch {
+                                selected: root.highlight-color == 1;
+                                swatch: #72df90;
+                                outline: #4fb96c;
+                                tip: "Green highlight";
+                                clicked => { root.highlight-color-changed(1); }
+                            }
+                            HighlightSwatch {
+                                selected: root.highlight-color == 2;
+                                swatch: #ff95c6;
+                                outline: #e979ac;
+                                tip: "Pink highlight";
+                                clicked => { root.highlight-color-changed(2); }
+                            }
+                        }
+
+                        if !toolbar.vertical : HighlightSwatch {
+                            selected: root.highlight-color == 0;
+                            swatch: #ffe052;
+                            outline: #f5c542;
+                            tip: "Yellow highlight";
+                            clicked => { root.highlight-color-changed(0); }
+                        }
+                        if !toolbar.vertical : HighlightSwatch {
+                            selected: root.highlight-color == 1;
+                            swatch: #72df90;
+                            outline: #4fb96c;
+                            tip: "Green highlight";
+                            clicked => { root.highlight-color-changed(1); }
+                        }
+                        if !toolbar.vertical : HighlightSwatch {
+                            selected: root.highlight-color == 2;
+                            swatch: #ff95c6;
+                            outline: #e979ac;
+                            tip: "Pink highlight";
+                            clicked => { root.highlight-color-changed(2); }
                         }
                     }
 
@@ -3337,6 +3993,143 @@ export component MainWindow inherits Window {
                                 text: root.search-query == ""
                                     ? "Type a word or phrase above. Enter or F3 jumps through matches."
                                     : "Try a shorter term, then toggle Match case or Whole word.";
+                                color: #657182;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // Document comments drawer
+            // ---------------------------------------------------------------
+            if root.comments-open && !root.welcome : Rectangle {
+                property <bool> on-right-toolbar: root.toolbar-position == 2;
+                property <bool> on-bottom-toolbar: root.toolbar-position == 3;
+                property <bool> floating-bar: root.toolbar-position == 4;
+                property <length> top-inset: root.toolbar-position == 0 ? 54px : 0px;
+                property <length> bottom-inset: self.on-bottom-toolbar ? 54px : (self.floating-bar ? 72px : 0px);
+
+                width: 326px;
+                x: parent.width - self.width - (self.on-right-toolbar ? 92px : 0px) - 12px;
+                y: self.top-inset + 10px;
+                height: parent.height - self.top-inset - self.bottom-inset - 20px;
+                border-radius: 12px;
+                background: #171d26f7;
+                border-width: 1px;
+                border-color: #3a4758;
+                drop-shadow-color: #000000b0;
+                drop-shadow-blur: 28px;
+                drop-shadow-offset-y: 10px;
+                clip: true;
+
+                // Absorb background clicks so they don't reach the book below.
+                TouchArea { }
+
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 1px;
+
+                            Text {
+                                text: "Comments";
+                                color: #eef2f8;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: root.comment-items.length == 1
+                                    ? "1 comment on this document"
+                                    : "\{root.comment-items.length} comments on this document";
+                                color: #8f9eb0;
+                                font-size: 10px;
+                            }
+                        }
+
+                        IconButton {
+                            icon: "M6 6 L18 18 M18 6 L6 18";
+                            tip: "Close comments panel (Esc)";
+                            width: 30px;
+                            height: 28px;
+                            clicked => {
+                                root.comments-toggle();
+                                keys.focus();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: #2a3442;
+                    }
+
+                    if root.comment-items.length > 0 : Rectangle {
+                        vertical-stretch: 1;
+                        background: transparent;
+                        clip: true;
+
+                        comments-list := Flickable {
+                            width: 100%;
+                            height: 100%;
+                            content-width: self.width;
+                            content-height: root.comment-items.length * 126px;
+                            interactive: root.comment-items.length * 126px > self.height;
+
+                            for item[idx] in root.comment-items : CommentRow {
+                                y: idx * 126px;
+                                width: comments-list.width - 2px;
+                                page-label: item.page;
+                                detail: item.detail;
+                                text: item.text;
+                                go => {
+                                    root.comment-go(idx);
+                                    keys.focus();
+                                }
+                                edit => {
+                                    root.comment-edit(idx);
+                                    keys.focus();
+                                }
+                                remove => {
+                                    root.comment-delete(idx);
+                                    keys.focus();
+                                }
+                            }
+                        }
+                    }
+
+                    if root.comment-items.length == 0 : Rectangle {
+                        vertical-stretch: 1;
+                        background: transparent;
+
+                        VerticalLayout {
+                            alignment: center;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+
+                            Text {
+                                text: "No comments yet";
+                                color: #8d99a9;
+                                font-size: 12px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                            }
+
+                            Text {
+                                text: "Pick the Comment tool and click a page to attach a note, or right-click a page and choose Add comment here.";
                                 color: #657182;
                                 font-size: 11px;
                                 wrap: word-wrap;
@@ -3666,7 +4459,6 @@ export component MainWindow inherits Window {
                             VerticalLayout {
                                 padding: 14px;
                                 spacing: 8px;
-                                alignment: start;
 
                                 HorizontalLayout {
                                     spacing: 8px;
@@ -3689,26 +4481,37 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                tools-scroll := Flickable {
-                                    width: 100%;
+                                // Scrollable tool list; the wrapper fills
+                                // the remaining panel height. (Do not set
+                                // alignment: start on the panel layout, or
+                                // the vertical-stretch cell collapses.)
+                                Rectangle {
+                                    horizontal-stretch: 1;
                                     vertical-stretch: 1;
-                                    content-width: self.width;
-                                    content-height: root.tools.length * 62px;
-                                    interactive: self.content-height > self.height;
+                                    background: transparent;
+                                    clip: true;
 
-                                    for tool[idx] in root.tools : ToolCard {
-                                        y: idx * 62px;
-                                        width: tools-scroll.width;
-                                        height: 54px;
-                                        title: tool.title;
-                                        description: tool.description;
-                                        badge: tool.badge;
-                                        primary: tool.ready;
-                                        clicked => {
-                                            if (tool.ready) {
-                                                root.open-clicked();
-                                            } else {
-                                                root.tool-clicked(idx);
+                                    tools-scroll := Flickable {
+                                        width: 100%;
+                                        height: 100%;
+                                        content-width: self.width;
+                                        content-height: root.tools.length * 62px;
+                                        interactive: self.content-height > self.height;
+
+                                        for tool[idx] in root.tools : ToolCard {
+                                            y: idx * 62px;
+                                            width: tools-scroll.width;
+                                            height: 54px;
+                                            title: tool.title;
+                                            description: tool.description;
+                                            badge: tool.badge;
+                                            primary: tool.ready;
+                                            clicked => {
+                                                if (tool.ready) {
+                                                    root.open-clicked();
+                                                } else {
+                                                    root.tool-clicked(idx);
+                                                }
                                             }
                                         }
                                     }
@@ -4108,6 +4911,267 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // In-app page context menu
+            // ---------------------------------------------------------------
+            if root.context-menu-open && !root.welcome && !root.show-about : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100%;
+                height: 100%;
+                background: transparent;
+
+                TouchArea {
+                    clicked => {
+                        root.context-close();
+                        keys.focus();
+                    }
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                            root.context-close();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    x: max(8px, min(root.context-menu-x * 1px, parent.width - self.width - 8px));
+                    y: max(8px, min(root.context-menu-y * 1px, parent.height - self.height - 8px));
+                    width: min(278px, parent.width - 16px);
+                    height: menu-layout.preferred-height;
+                    border-radius: 11px;
+                    background: @linear-gradient(180deg, #202733f7 0%, #171d26f7 100%);
+                    border-width: 1px;
+                    border-color: #435066;
+                    drop-shadow-color: #000000c0;
+                    drop-shadow-blur: 26px;
+                    drop-shadow-offset-y: 10px;
+                    clip: true;
+
+                    // Absorb clicks inside the menu card.
+                    TouchArea { }
+
+                    menu-layout := VerticalLayout {
+                        padding: 8px;
+                        spacing: 4px;
+
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            padding-bottom: 2px;
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+
+                            Text {
+                                text: root.context-page-label;
+                                color: #f0d8ae;
+                                font-size: 12px;
+                                font-weight: 700;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: "Page actions";
+                                color: #6f7c8e;
+                                font-size: 10px;
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #2c3646;
+                        }
+
+                        ToolButton {
+                            text: "Rotate page left ↺";
+                            height: 30px;
+                            enabled: root.context-can-rotate;
+                            clicked => {
+                                root.context-rotate(false);
+                                keys.focus();
+                            }
+                        }
+
+                        ToolButton {
+                            text: "Rotate page right ↻";
+                            height: 30px;
+                            enabled: root.context-can-rotate;
+                            clicked => {
+                                root.context-rotate(true);
+                                keys.focus();
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #2c3646;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            height: 30px;
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+
+                            Text {
+                                text: root.context-has-highlight
+                                    ? "Highlight color"
+                                    : "New highlight color";
+                                color: #c7d1df;
+                                font-size: 11px;
+                                font-weight: 600;
+                                horizontal-stretch: 1;
+                            }
+
+                            HighlightSwatch {
+                                show-tip: false;
+                                selected: root.context-highlight-color == 0;
+                                swatch: #ffe052;
+                                outline: #f5c542;
+                                clicked => {
+                                    root.context-color(0);
+                                    keys.focus();
+                                }
+                            }
+                            HighlightSwatch {
+                                show-tip: false;
+                                selected: root.context-highlight-color == 1;
+                                swatch: #72df90;
+                                outline: #4fb96c;
+                                clicked => {
+                                    root.context-color(1);
+                                    keys.focus();
+                                }
+                            }
+                            HighlightSwatch {
+                                show-tip: false;
+                                selected: root.context-highlight-color == 2;
+                                swatch: #ff95c6;
+                                outline: #e979ac;
+                                clicked => {
+                                    root.context-color(2);
+                                    keys.focus();
+                                }
+                            }
+                        }
+
+                        if root.context-has-highlight : ToolButton {
+                            text: "Remove this highlight";
+                            height: 30px;
+                            clicked => {
+                                root.context-remove-highlight();
+                                keys.focus();
+                            }
+                        }
+
+                        if root.context-has-page-highlights : ToolButton {
+                            text: "Clear highlights on this page";
+                            height: 30px;
+                            clicked => {
+                                root.context-clear-page-highlights();
+                                keys.focus();
+                            }
+                        }
+
+                        if root.context-has-any-highlights : ToolButton {
+                            text: "Clear all highlights in document";
+                            height: 30px;
+                            clicked => {
+                                root.context-clear-all-highlights();
+                                keys.focus();
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #2c3646;
+                        }
+
+                        if root.context-has-comment : Rectangle {
+                            height: 40px;
+                            border-radius: 7px;
+                            background: #131922;
+                            border-width: 1px;
+                            border-color: #2c3746;
+
+                            Text {
+                                x: 7px;
+                                y: 6px;
+                                width: parent.width - 14px;
+                                height: parent.height - 12px;
+                                text: root.context-comment-preview;
+                                color: #aeb9c8;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                                max-lines: 2;
+                                overflow: elide;
+                            }
+                        }
+
+                        ToolButton {
+                            text: "Add comment here…";
+                            height: 30px;
+                            clicked => {
+                                root.context-add-comment();
+                                keys.focus();
+                            }
+                        }
+
+                        if root.context-has-comment : ToolButton {
+                            text: "Edit comment";
+                            height: 30px;
+                            clicked => {
+                                root.context-edit-comment();
+                                keys.focus();
+                            }
+                        }
+
+                        if root.context-has-comment : ToolButton {
+                            text: "Delete comment";
+                            height: 30px;
+                            clicked => {
+                                root.context-delete-comment();
+                                keys.focus();
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #2c3646;
+                        }
+
+                        ToolButton {
+                            text: "Close menu";
+                            height: 28px;
+                            clicked => {
+                                root.context-close();
+                                keys.focus();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // Comment editor dialog
+            // ---------------------------------------------------------------
+            if root.comment-editor-open : CommentEditorDialog {
+                draft <=> root.comment-draft;
+                title: root.comment-editor-title;
+                context: root.comment-editor-context;
+                error: root.comment-editor-error;
+                focus-tick: root.comment-editor-focus-tick;
+                save(text) => {
+                    root.comment-editor-save(text);
+                    keys.focus();
+                }
+                cancel => {
+                    root.comment-editor-cancel();
+                    keys.focus();
                 }
             }
         }

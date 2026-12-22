@@ -43,6 +43,10 @@ impl AppPaths {
         self.data_dir.join("highlights.txt")
     }
 
+    pub fn comments_path(&self) -> PathBuf {
+        self.data_dir.join("comments.txt")
+    }
+
     /// Best-effort directory creation.
     pub fn ensure(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.data_dir)

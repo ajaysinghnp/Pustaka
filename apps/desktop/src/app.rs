@@ -8,22 +8,23 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use pustaka_contract::{
-    DocumentEngine, DocumentHandle, DocumentSource, HighlightColor, PageIndex, PageInfo, PageText,
-    PustakaError, ReaderAction, ReaderState, RenderRequest, RenderedPage, SearchMatch,
-    SearchOptions, TextHighlight, TextRange, Viewport, A4_ASPECT,
+    DocumentEngine, DocumentHandle, DocumentSource, HighlightColor, PageComment, PageIndex,
+    PageInfo, PageText, PustakaError, ReaderAction, ReaderState, RenderRequest, RenderedPage,
+    SearchMatch, SearchOptions, TextHighlight, TextRange, Viewport, A4_ASPECT,
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{
-    AppPaths, FileDialog, HighlightStore, PageTurnSound, Preferences, ReadingPosition,
-    ReadingPositions, RecentFiles, RfdFileDialog, SystemClipboard, TextClipboard,
+    AppPaths, CommentStore, FileDialog, HighlightStore, PageTurnSound, Preferences,
+    ReadingPosition, ReadingPositions, RecentFiles, RfdFileDialog, SystemClipboard, TextClipboard,
+    WindowGeometry,
 };
 use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
 };
 
 use crate::{
-    HighlightRect, MainWindow, OverlayRect, RecentDocument, SavedHighlightRect, SearchResult,
-    ToolItem,
+    CommentItem, CommentPin, HighlightRect, MainWindow, OverlayRect, RecentDocument,
+    SavedHighlightRect, SearchResult, ToolItem,
 };
 
 /// Long edge (in pixels) used when rasterizing a page for the reader stage.
@@ -129,6 +130,28 @@ const TOOL_CATALOG: &[ToolTemplate] = &[
         ],
     },
     ToolTemplate {
+        title: "Import PDF",
+        description: "Insert pages from another PDF into this document.",
+        category: "Organize",
+        ready: false,
+        features: &[
+            "Choose a source PDF and page ranges",
+            "Insert at the start, end, or after any page",
+            "Keep imported pages' quality and layout",
+        ],
+    },
+    ToolTemplate {
+        title: "Export PDF",
+        description: "Save pages as images, text, or a new PDF.",
+        category: "Export",
+        ready: false,
+        features: &[
+            "Export all pages or a selected range",
+            "Choose image quality and resolution presets",
+            "Keep or flatten annotations in the output",
+        ],
+    },
+    ToolTemplate {
         title: "Extract Text",
         description: "Save or copy selectable text from pages.",
         category: "Export",
@@ -213,6 +236,7 @@ enum TextTool {
     Read,
     Select,
     Highlight,
+    Comment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,6 +257,31 @@ struct TextSelection {
     range: TextRange,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CommentEditorTarget {
+    New {
+        page_index: PageIndex,
+        x: f32,
+        y: f32,
+    },
+    Edit {
+        index: usize,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ContextMenuState {
+    side: usize,
+    page_index: PageIndex,
+    /// Anchor in intrinsic display-normalized page space (unrotated).
+    anchor_x: f32,
+    anchor_y: f32,
+    highlight: Option<usize>,
+    comment: Option<usize>,
+    menu_x: f32,
+    menu_y: f32,
+}
+
 pub struct AppState {
     engine: PustakaEngine<PdfiumBackend>,
     handle: Option<DocumentHandle>,
@@ -244,6 +293,7 @@ pub struct AppState {
     preferences: Preferences,
     reading_positions: ReadingPositions,
     highlight_store: HighlightStore,
+    comment_store: CommentStore,
     document_key: Option<PathBuf>,
     clipboard: SystemClipboard,
     sound: PageTurnSound,
@@ -257,6 +307,11 @@ pub struct AppState {
     search: SearchState,
     page_texts: HashMap<PageIndex, PageText>,
     highlights: Vec<TextHighlight>,
+    comments: Vec<PageComment>,
+    next_comment_id: u64,
+    comment_editor: Option<CommentEditorTarget>,
+    comments_open: bool,
+    context_menu: Option<ContextMenuState>,
     tool_mode: TextTool,
     highlight_color: HighlightColor,
     selection: Option<TextSelection>,
@@ -373,6 +428,7 @@ impl AppState {
         let preferences = Preferences::load(&paths.preferences_path());
         let reading_positions = ReadingPositions::load(&paths.reading_positions_path());
         let highlight_store = HighlightStore::load(&paths.highlights_path());
+        let comment_store = CommentStore::load(&paths.comments_path());
 
         Self {
             engine,
@@ -385,6 +441,7 @@ impl AppState {
             preferences,
             reading_positions,
             highlight_store,
+            comment_store,
             document_key: None,
             clipboard: SystemClipboard,
             sound: PageTurnSound::new(),
@@ -398,6 +455,11 @@ impl AppState {
             search: SearchState::default(),
             page_texts: HashMap::new(),
             highlights: Vec::new(),
+            comments: Vec::new(),
+            next_comment_id: 1,
+            comment_editor: None,
+            comments_open: false,
+            context_menu: None,
             tool_mode: TextTool::Read,
             highlight_color: HighlightColor::Yellow,
             selection: None,
@@ -656,6 +718,17 @@ fn unrotate_point(rotation: u16, x: f32, y: f32) -> (f32, f32) {
     }
 }
 
+/// Convert an unrotated page-space point to display-normalized coordinates
+/// after applying extra clockwise rotation — the inverse of `unrotate_point`.
+fn rotate_point(rotation: u16, x: f32, y: f32) -> (f32, f32) {
+    match rotation % 360 {
+        90 => (1.0 - y, x),
+        180 => (1.0 - x, 1.0 - y),
+        270 => (y, 1.0 - x),
+        _ => (x, y),
+    }
+}
+
 fn visible_page_for_side(state: &AppState, side: usize) -> Option<(PageIndex, u16)> {
     let session = state.session.as_ref()?;
     let reader = session.state();
@@ -737,7 +810,71 @@ fn selection_for_page(
         .collect()
 }
 
-/// Push persisted highlights, the active selection, and tool-mode chrome.
+fn comments_for_page(state: &AppState, page: Option<PageIndex>, rotation: u16) -> Vec<CommentPin> {
+    let Some(page) = page else {
+        return Vec::new();
+    };
+    state
+        .comments
+        .iter()
+        .enumerate()
+        .filter(|(_, comment)| comment.page_index == page)
+        .map(|(index, comment)| {
+            let (x, y) = rotate_point(rotation, comment.x, comment.y);
+            CommentPin {
+                index: i32::try_from(index).unwrap_or(i32::MAX),
+                x,
+                y,
+                label: format!("{}", index + 1).into(),
+            }
+        })
+        .collect()
+}
+
+fn comment_items(state: &AppState) -> Vec<CommentItem> {
+    state
+        .comments
+        .iter()
+        .map(|comment| CommentItem {
+            page: format!("Page {}", comment.page_index + 1).into(),
+            text: comment.text.clone().into(),
+            detail: format!("at {:.0}%, {:.0}%", comment.x * 100.0, comment.y * 100.0).into(),
+        })
+        .collect()
+}
+
+fn push_comments(ui: &MainWindow, state: &AppState) {
+    let (visible, rotations) = match state.session.as_ref() {
+        Some(session) => {
+            let reader = session.state();
+            if reader.at_front_cover || reader.at_back_cover {
+                (Vec::new(), Vec::new())
+            } else {
+                (reader.visible_pages, reader.visible_page_rotations)
+            }
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    let left = visible.first().copied();
+    let right = visible.get(1).copied();
+    let left_rotation = rotations.first().copied().unwrap_or(0);
+    let right_rotation = rotations.get(1).copied().unwrap_or(0);
+    ui.set_left_comments(ModelRc::new(VecModel::from(comments_for_page(
+        state,
+        left,
+        left_rotation,
+    ))));
+    ui.set_right_comments(ModelRc::new(VecModel::from(comments_for_page(
+        state,
+        right,
+        right_rotation,
+    ))));
+    ui.set_comment_items(ModelRc::new(VecModel::from(comment_items(state))));
+    ui.set_comments_open(state.comments_open);
+}
+
+/// Push persisted highlights, the active selection, comment pins, and
+/// tool-mode chrome.
 fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
     let (visible, rotations) = match state.session.as_ref() {
         Some(session) => {
@@ -751,10 +888,13 @@ fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
         None => (Vec::new(), Vec::new()),
     };
 
-    // A selection belongs to the visible page; navigating away clears it so
-    // the floating action bar and Ctrl/Cmd+C never apply to hidden text.
+    // A selection belongs to the visible page and to the Select/Highlight
+    // tools; navigating away or switching tools clears it so the floating
+    // action bar and Ctrl/Cmd+C never apply to hidden text.
     if let Some(selection) = state.selection {
-        if !visible.contains(&selection.page_index) {
+        if !matches!(state.tool_mode, TextTool::Select | TextTool::Highlight)
+            || !visible.contains(&selection.page_index)
+        {
             state.selection = None;
             state.selection_drag = None;
         }
@@ -807,14 +947,17 @@ fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
         TextTool::Read => 0,
         TextTool::Select => 1,
         TextTool::Highlight => 2,
+        TextTool::Comment => 3,
     });
     ui.set_highlight_color(highlight_kind(state.highlight_color));
+    ui.set_has_any_highlights(!state.highlights.is_empty());
     ui.set_selection_active(
         state
             .selection
             .map(|selection| !selection.range.is_empty())
             .unwrap_or(false),
     );
+    push_comments(ui, state);
 }
 
 fn save_highlights(state: &mut AppState) {
@@ -825,6 +968,17 @@ fn save_highlights(state: &mut AppState) {
     let _ = state.paths.ensure();
     if let Err(error) = state.highlight_store.save(&state.paths.highlights_path()) {
         state.status = format!("Could not save highlights: {error}");
+    }
+}
+
+fn save_comments(state: &mut AppState) {
+    let Some(key) = state.document_key.clone() else {
+        return;
+    };
+    state.comment_store.replace(&key, &state.comments);
+    let _ = state.paths.ensure();
+    if let Err(error) = state.comment_store.save(&state.paths.comments_path()) {
+        state.status = format!("Could not save comments: {error}");
     }
 }
 
@@ -935,6 +1089,409 @@ fn find_highlight_at(
         })
 }
 
+fn find_comment_at(
+    state: &AppState,
+    page: PageIndex,
+    rotation: u16,
+    x: f32,
+    y: f32,
+) -> Option<usize> {
+    state
+        .comments
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, comment)| {
+            if comment.page_index != page {
+                return None;
+            }
+            let (cx, cy) = rotate_point(rotation, comment.x, comment.y);
+            ((x - cx).abs() <= 0.03 && (y - cy).abs() <= 0.035).then_some(index)
+        })
+}
+
+fn comment_preview(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    let mut out = String::new();
+    for (index, ch) in line.chars().enumerate() {
+        if index >= 48 {
+            out.push('…');
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn close_context_menu(ui: &MainWindow, state: &mut AppState) {
+    state.context_menu = None;
+    ui.set_context_menu_open(false);
+}
+
+fn push_context_menu(ui: &MainWindow, state: &AppState) {
+    let Some(context) = state.context_menu else {
+        ui.set_context_menu_open(false);
+        return;
+    };
+    let spread = state
+        .session
+        .as_ref()
+        .map(|session| session.state().spread && session.state().visible_pages.len() > 1)
+        .unwrap_or(false);
+    let page_label = if context.side == 1 {
+        format!("Right page {}", context.page_index + 1)
+    } else if spread {
+        format!("Left page {}", context.page_index + 1)
+    } else {
+        format!("Page {}", context.page_index + 1)
+    };
+    let highlight_color = context
+        .highlight
+        .and_then(|index| state.highlights.get(index))
+        .map(|highlight| highlight_kind(highlight.color))
+        .unwrap_or_else(|| highlight_kind(state.highlight_color));
+    let (has_comment, comment_preview) = context
+        .comment
+        .and_then(|index| state.comments.get(index))
+        .map(|comment| (true, comment_preview(&comment.text)))
+        .unwrap_or((false, String::new()));
+
+    ui.set_context_menu_open(true);
+    ui.set_context_menu_x(context.menu_x);
+    ui.set_context_menu_y(context.menu_y);
+    ui.set_context_page_label(page_label.into());
+    ui.set_context_can_rotate(true);
+    ui.set_context_has_highlight(context.highlight.is_some());
+    ui.set_context_highlight_color(highlight_color);
+    ui.set_context_has_comment(has_comment);
+    ui.set_context_comment_preview(comment_preview.into());
+    ui.set_context_has_page_highlights(
+        state
+            .highlights
+            .iter()
+            .any(|highlight| highlight.page_index == context.page_index),
+    );
+    ui.set_context_has_any_highlights(!state.highlights.is_empty());
+    ui.set_has_any_highlights(!state.highlights.is_empty());
+}
+
+fn open_context_menu(
+    ui: &MainWindow,
+    state: &mut AppState,
+    side: usize,
+    x: f32,
+    y: f32,
+    menu_x: f32,
+    menu_y: f32,
+) {
+    if state.flip.is_some() || state.session.is_none() {
+        return;
+    }
+    let side = if side == 1 { 1 } else { 0 };
+    let Some((page_index, rotation)) = visible_page_for_side(state, side) else {
+        return;
+    };
+    let px = x.clamp(0.0, 1.0);
+    let py = y.clamp(0.0, 1.0);
+    let (anchor_x, anchor_y) = unrotate_point(rotation, px, py);
+    state.ensure_page_text(page_index);
+    let highlight = find_highlight_at(state, page_index, rotation, px, py);
+    let comment = find_comment_at(state, page_index, rotation, px, py);
+    state.context_menu = Some(ContextMenuState {
+        side,
+        page_index,
+        anchor_x,
+        anchor_y,
+        highlight,
+        comment,
+        menu_x,
+        menu_y,
+    });
+    state.selection_drag = None;
+    push_context_menu(ui, state);
+}
+
+fn context_rotate(ui: &MainWindow, state: &mut AppState, clockwise: bool) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    rotate_page(ui, state, context.side, clockwise);
+}
+
+fn context_apply_color(ui: &MainWindow, state: &mut AppState, kind: i32) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    let color = highlight_color_from_kind(kind);
+    if let Some(index) = context.highlight {
+        if let Some(highlight) = state.highlights.get_mut(index) {
+            highlight.color = color;
+            let page_index = highlight.page_index;
+            state.highlight_color = color;
+            state.status = format!(
+                "Changed highlight on page {} to {}.",
+                page_index + 1,
+                color.as_key()
+            );
+            close_context_menu(ui, state);
+            save_highlights(state);
+            ui.set_status_text(state.status.clone().into());
+            push_text_overlays(ui, state);
+            return;
+        }
+    }
+    state.highlight_color = color;
+    state.status = format!("Highlight color: {}.", color.as_key());
+    close_context_menu(ui, state);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn context_remove_highlight(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    let Some(index) = context.highlight else {
+        return;
+    };
+    if index < state.highlights.len() {
+        let removed = state.highlights.remove(index);
+        state.status = format!(
+            "Removed {} highlight on page {}.",
+            removed.color.as_key(),
+            removed.page_index + 1
+        );
+        state.selection = None;
+        state.selection_drag = None;
+        save_highlights(state);
+        ui.set_status_text(state.status.clone().into());
+        push_text_overlays(ui, state);
+    }
+}
+
+fn remove_page_highlights(highlights: &mut Vec<TextHighlight>, page_index: PageIndex) -> usize {
+    let before = highlights.len();
+    highlights.retain(|highlight| highlight.page_index != page_index);
+    before.saturating_sub(highlights.len())
+}
+
+fn context_clear_page_highlights(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    let removed = remove_page_highlights(&mut state.highlights, context.page_index);
+    if removed == 0 {
+        state.status = format!("No highlights to clear on page {}.", context.page_index + 1);
+        ui.set_status_text(state.status.clone().into());
+        return;
+    }
+    state.status = format!(
+        "Cleared {} highlight{} on page {}.",
+        removed,
+        if removed == 1 { "" } else { "s" },
+        context.page_index + 1
+    );
+    save_highlights(state);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn clear_all_highlights(ui: &MainWindow, state: &mut AppState) {
+    close_context_menu(ui, state);
+    if state.highlights.is_empty() {
+        state.status = "No highlights to clear in this document.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    }
+    let removed = state.highlights.len();
+    state.highlights.clear();
+    state.status = format!(
+        "Cleared all {removed} highlight{} in this document.",
+        if removed == 1 { "" } else { "s" }
+    );
+    save_highlights(state);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn open_new_comment_editor(
+    ui: &MainWindow,
+    state: &mut AppState,
+    page_index: PageIndex,
+    x: f32,
+    y: f32,
+) {
+    let x = x.clamp(0.0, 1.0);
+    let y = y.clamp(0.0, 1.0);
+    state.comment_editor = Some(CommentEditorTarget::New { page_index, x, y });
+    ui.set_comment_editor_title("Add comment".into());
+    ui.set_comment_editor_context(
+        format!(
+            "Page {} · at {:.0}%, {:.0}%",
+            page_index + 1,
+            x * 100.0,
+            y * 100.0
+        )
+        .into(),
+    );
+    ui.set_comment_draft("".into());
+    ui.set_comment_editor_error("".into());
+    ui.set_comment_editor_open(true);
+    ui.set_comment_editor_focus_tick(ui.get_comment_editor_focus_tick().saturating_add(1));
+}
+
+fn open_existing_comment_editor(ui: &MainWindow, state: &mut AppState, index: usize) {
+    let Some(comment) = state.comments.get(index).cloned() else {
+        return;
+    };
+    state.comment_editor = Some(CommentEditorTarget::Edit { index });
+    ui.set_comment_editor_title("Edit comment".into());
+    ui.set_comment_editor_context(
+        format!(
+            "Page {} · at {:.0}%, {:.0}%",
+            comment.page_index + 1,
+            comment.x * 100.0,
+            comment.y * 100.0
+        )
+        .into(),
+    );
+    ui.set_comment_draft(comment.text.into());
+    ui.set_comment_editor_error("".into());
+    ui.set_comment_editor_open(true);
+    ui.set_comment_editor_focus_tick(ui.get_comment_editor_focus_tick().saturating_add(1));
+}
+
+fn cancel_comment_editor(ui: &MainWindow, state: &mut AppState) {
+    state.comment_editor = None;
+    ui.set_comment_editor_open(false);
+}
+
+fn save_comment_editor(ui: &MainWindow, state: &mut AppState, text: &str) {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        ui.set_comment_editor_error("Write a comment before saving.".into());
+        return;
+    }
+    let Some(target) = state.comment_editor else {
+        return;
+    };
+    match target {
+        CommentEditorTarget::New { page_index, x, y } => {
+            let id = state.next_comment_id.max(1);
+            state.next_comment_id = id.saturating_add(1);
+            state.comments.push(PageComment {
+                id,
+                page_index,
+                x,
+                y,
+                text,
+            });
+            state.status = format!("Added comment on page {}.", page_index + 1);
+        }
+        CommentEditorTarget::Edit { index } => {
+            let Some(comment) = state.comments.get_mut(index) else {
+                cancel_comment_editor(ui, state);
+                return;
+            };
+            comment.text = text;
+            state.status = format!("Updated comment on page {}.", comment.page_index + 1);
+        }
+    }
+    state.comment_editor = None;
+    ui.set_comment_editor_open(false);
+    save_comments(state);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn delete_comment(ui: &MainWindow, state: &mut AppState, index: usize) {
+    let Some(comment) = state.comments.get(index).cloned() else {
+        return;
+    };
+    state.comments.remove(index);
+    if state.comment_editor.is_some() {
+        state.comment_editor = None;
+        ui.set_comment_editor_open(false);
+    }
+    state.status = format!("Removed comment from page {}.", comment.page_index + 1);
+    save_comments(state);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn place_comment(ui: &MainWindow, state: &mut AppState, side: usize, x: f32, y: f32) {
+    if state.flip.is_some() {
+        return;
+    }
+    let side = if side == 1 { 1 } else { 0 };
+    let Some((page_index, rotation)) = visible_page_for_side(state, side) else {
+        return;
+    };
+    let (anchor_x, anchor_y) = unrotate_point(rotation, x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+    open_new_comment_editor(ui, state, page_index, anchor_x, anchor_y);
+}
+
+fn context_add_comment(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    open_new_comment_editor(
+        ui,
+        state,
+        context.page_index,
+        context.anchor_x,
+        context.anchor_y,
+    );
+}
+
+fn context_edit_comment(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    if let Some(index) = context.comment {
+        open_existing_comment_editor(ui, state, index);
+    }
+}
+
+fn context_delete_comment(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    if let Some(index) = context.comment {
+        delete_comment(ui, state, index);
+    }
+}
+
+fn toggle_comments_panel(ui: &MainWindow, state: &mut AppState) {
+    state.comments_open = !state.comments_open;
+    if state.comments_open && state.search.open {
+        close_search(ui, state);
+    }
+    ui.set_comments_open(state.comments_open);
+    if state.comments_open {
+        push_comments(ui, state);
+    }
+}
+
+fn go_to_comment(ui: &MainWindow, state: &mut AppState, index: usize) {
+    let Some(comment) = state.comments.get(index) else {
+        return;
+    };
+    let page_index = comment.page_index;
+    close_context_menu(ui, state);
+    state.flip = None;
+    if let Some(session) = state.session.as_mut() {
+        session.dispatch(ReaderAction::GoToPage(page_index));
+    }
+    refresh(ui, state);
+}
+
 fn caret_at(state: &mut AppState, page: PageIndex, rotation: u16, x: f32, y: f32) -> usize {
     let (bx, by) = unrotate_point(rotation, x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
     state
@@ -944,7 +1501,7 @@ fn caret_at(state: &mut AppState, page: PageIndex, rotation: u16, x: f32, y: f32
 }
 
 fn selection_begin(ui: &MainWindow, state: &mut AppState, side: usize, x: f32, y: f32) {
-    if state.flip.is_some() {
+    if state.flip.is_some() || !matches!(state.tool_mode, TextTool::Select | TextTool::Highlight) {
         return;
     }
     let Some((page, rotation)) = visible_page_for_side(state, side) else {
@@ -1009,30 +1566,26 @@ fn selection_end(ui: &MainWindow, state: &mut AppState) {
     if state.tool_mode == TextTool::Highlight {
         if let Some(selection) = selection.filter(|selection| !selection.range.is_empty()) {
             let color = state.highlight_color;
-            state.highlights.push(TextHighlight {
-                page_index: selection.page_index,
-                range: selection.range,
-                color,
-            });
-            save_highlights(state);
+            upsert_highlight(state, selection.page_index, selection.range, color);
             state.selection = None;
             state.status = format!(
-                "Added {} highlight on page {} ({} characters).",
+                "Applied {} highlight on page {} ({} characters).",
                 color.as_key(),
                 selection.page_index + 1,
                 selection.range.len()
             );
             ui.set_status_text(state.status.clone().into());
+            save_highlights(state);
         } else if let Some(index) = drag.candidate_removal {
             if index < state.highlights.len() {
                 let removed = state.highlights.remove(index);
-                save_highlights(state);
                 state.status = format!(
                     "Removed {} highlight on page {}.",
                     removed.color.as_key(),
                     removed.page_index + 1
                 );
                 ui.set_status_text(state.status.clone().into());
+                save_highlights(state);
             }
             state.selection = None;
         } else {
@@ -1100,39 +1653,74 @@ fn highlight_selection(ui: &MainWindow, state: &mut AppState) {
         return;
     };
     let color = state.highlight_color;
-    state.highlights.push(TextHighlight {
-        page_index: selection.page_index,
-        range: selection.range,
-        color,
-    });
-    save_highlights(state);
+    upsert_highlight(state, selection.page_index, selection.range, color);
     state.selection = None;
     state.selection_drag = None;
     state.status = format!(
-        "Added {} highlight on page {} ({} characters).",
+        "Applied {} highlight on page {} ({} characters).",
         color.as_key(),
         selection.page_index + 1,
         selection.range.len()
     );
     ui.set_status_text(state.status.clone().into());
+    save_highlights(state);
     push_text_overlays(ui, state);
+}
+
+/// Add a highlight, or recolor an existing highlight that covers the exact
+/// same page range so repeated highlights do not stack duplicate rectangles.
+/// Returns true when an existing highlight was recolored in place.
+fn upsert_highlight_in(
+    highlights: &mut Vec<TextHighlight>,
+    page_index: PageIndex,
+    range: TextRange,
+    color: HighlightColor,
+) -> bool {
+    if let Some(existing) = highlights
+        .iter_mut()
+        .find(|highlight| highlight.page_index == page_index && highlight.range == range)
+    {
+        existing.color = color;
+        return true;
+    }
+    highlights.push(TextHighlight {
+        page_index,
+        range,
+        color,
+    });
+    false
+}
+
+fn upsert_highlight(
+    state: &mut AppState,
+    page_index: PageIndex,
+    range: TextRange,
+    color: HighlightColor,
+) {
+    upsert_highlight_in(&mut state.highlights, page_index, range, color);
 }
 
 fn set_tool(ui: &MainWindow, state: &mut AppState, tool_id: i32) {
     let tool = match tool_id {
         1 => TextTool::Select,
         2 => TextTool::Highlight,
+        3 => TextTool::Comment,
         _ => TextTool::Read,
     };
     if state.tool_mode != tool {
         state.tool_mode = tool;
         state.selection = None;
         state.selection_drag = None;
+        state.context_menu = None;
+        ui.set_context_menu_open(false);
         state.status = match tool {
             TextTool::Read => "Reading mode: click page corners or edges to turn pages.",
             TextTool::Select => "Select tool: drag across page text, then copy or highlight.",
             TextTool::Highlight => {
-                "Highlight tool: drag across text to highlight; click a highlight to remove it."
+                "Highlight tool: drag across text to highlight; right-click a highlight to recolor or remove it."
+            }
+            TextTool::Comment => {
+                "Comment tool: click a page to attach a comment; click a marker to edit it."
             }
         }
         .to_string();
@@ -1241,6 +1829,10 @@ fn reset_search(ui: &MainWindow, state: &mut AppState) {
 fn open_search(ui: &MainWindow, state: &mut AppState) {
     if state.session.is_none() {
         return;
+    }
+    if state.comments_open {
+        state.comments_open = false;
+        ui.set_comments_open(false);
     }
     state.search.open = true;
     ui.set_search_open(true);
@@ -1371,11 +1963,17 @@ fn refresh_welcome(ui: &MainWindow, state: &mut AppState) {
 
 /// Push session/engine state into the UI.
 pub fn refresh(ui: &MainWindow, state: &mut AppState) {
+    state.context_menu = None;
+    ui.set_context_menu_open(false);
     ui.set_app_version(format!("v{}", env!("CARGO_PKG_VERSION")).into());
     ui.set_app_license(env!("CARGO_PKG_LICENSE").into());
     ui.set_app_repository("github.com/ajaysinghnp/Pustaka".into());
     ui.set_sound_enabled(state.preferences.sound_enabled());
     let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
+        state.comments_open = false;
+        state.comment_editor = None;
+        ui.set_comments_open(false);
+        ui.set_comment_editor_open(false);
         ui.set_welcome(true);
         ui.set_doc_title("Pustaka".into());
         ui.set_doc_author("".into());
@@ -1594,13 +2192,31 @@ fn open_source(
             state.selection_drag = None;
             state.tool_mode = TextTool::Read;
             state.active_tool = None;
+            state.comments_open = false;
+            state.comment_editor = None;
+            state.context_menu = None;
             ui.set_tool_page_open(false);
+            ui.set_comments_open(false);
+            ui.set_comment_editor_open(false);
+            ui.set_context_menu_open(false);
             state.document_key = document_key;
             state.highlights = state
                 .document_key
                 .as_ref()
                 .map(|key| state.highlight_store.get(key))
                 .unwrap_or_default();
+            state.comments = state
+                .document_key
+                .as_ref()
+                .map(|key| state.comment_store.get(key))
+                .unwrap_or_default();
+            state.next_comment_id = state
+                .comments
+                .iter()
+                .map(|comment| comment.id)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1);
             reset_search(ui, state);
 
             match state.engine.document_info(handle) {
@@ -1655,6 +2271,7 @@ fn open_source(
                     state.session = None;
                     state.document_key = None;
                     state.highlights.clear();
+                    state.comments.clear();
                     refresh(ui, state);
                 }
             }
@@ -1715,16 +2332,68 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.document_key = None;
     state.page_texts.clear();
     state.highlights.clear();
+    state.comments.clear();
+    state.next_comment_id = 1;
+    state.comment_editor = None;
+    state.comments_open = false;
+    state.context_menu = None;
     state.selection = None;
     state.selection_drag = None;
     state.tool_mode = TextTool::Read;
     state.active_tool = None;
     ui.set_tool_page_open(false);
+    ui.set_comments_open(false);
+    ui.set_comment_editor_open(false);
+    ui.set_context_menu_open(false);
     state.title = "Pustaka".to_string();
     state.author = String::new();
     state.status = "Open a PDF or choose a recent document to start reading.".to_string();
     reset_search(ui, state);
     refresh(ui, state);
+}
+
+/// Restore the remembered app window position and size before the window is
+/// shown. Geometry is stored in physical screen pixels.
+pub fn restore_window_geometry(ui: &MainWindow, state: &AppState) {
+    let Some(geometry) = state.preferences.window_geometry() else {
+        return;
+    };
+    let window = ui.window();
+    window.set_size(slint::PhysicalSize::new(
+        geometry.width.max(200),
+        geometry.height.max(200),
+    ));
+    window.set_position(slint::PhysicalPosition::new(geometry.x, geometry.y));
+}
+
+/// Remember the app window position and size so the next launch reopens at
+/// the same screen location. Skipped while fullscreen so exiting fullscreen
+/// does not overwrite the windowed bounds.
+pub fn persist_window_geometry(ui: &MainWindow, state: &mut AppState) {
+    let window = ui.window();
+    if window.is_fullscreen() {
+        return;
+    }
+    let position = window.position();
+    let size = window.size();
+    if size.width < 200 || size.height < 200 {
+        return;
+    }
+    let geometry = WindowGeometry {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    };
+    if state.preferences.window_geometry() == Some(geometry) {
+        return;
+    }
+    state.preferences.set_window_geometry(Some(geometry));
+    let _ = state.paths.ensure();
+    if let Err(error) = state.preferences.save(&state.paths.preferences_path()) {
+        state.status = format!("Could not save window position: {error}");
+        ui.set_status_text(state.status.clone().into());
+    }
 }
 
 /// Persist user state when the app is exiting through any path.
@@ -1733,6 +2402,7 @@ pub fn persist_state(state: &mut AppState) {
 }
 
 fn goto_page(ui: &MainWindow, state: &mut AppState, text: &str) {
+    close_context_menu(ui, state);
     let Some(session) = state.session.as_mut() else {
         return;
     };
@@ -1782,6 +2452,7 @@ fn flip_target(state: &ReaderState) -> FlipTarget {
 }
 
 fn start_flip(ui: &MainWindow, state: &mut AppState, forward: bool) {
+    close_context_menu(ui, state);
     if state.flip.is_some() {
         return;
     }
@@ -2378,6 +3049,250 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         }
     });
 
+    ui.on_clear_all_highlights({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    clear_all_highlights(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_open({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |side, x, y, menu_x, menu_y| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    open_context_menu(
+                        &ui,
+                        &mut state,
+                        usize::try_from(side).unwrap_or(0),
+                        x,
+                        y,
+                        menu_x,
+                        menu_y,
+                    );
+                }
+            }
+        }
+    });
+
+    ui.on_context_close({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    close_context_menu(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_rotate({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |clockwise| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_rotate(&ui, &mut state, clockwise);
+                }
+            }
+        }
+    });
+
+    ui.on_context_color({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |kind| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_apply_color(&ui, &mut state, kind);
+                }
+            }
+        }
+    });
+
+    ui.on_context_remove_highlight({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_remove_highlight(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_clear_page_highlights({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_clear_page_highlights(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_clear_all_highlights({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    clear_all_highlights(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_add_comment({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_add_comment(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_edit_comment({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_edit_comment(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_delete_comment({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_delete_comment(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_comment_place({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |side, x, y| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    place_comment(&ui, &mut state, usize::try_from(side).unwrap_or(0), x, y);
+                }
+            }
+        }
+    });
+
+    ui.on_comment_pin_clicked({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(index) = usize::try_from(index) {
+                        open_existing_comment_editor(&ui, &mut state, index);
+                    }
+                }
+            }
+        }
+    });
+
+    ui.on_comments_toggle({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    toggle_comments_panel(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_comment_edit({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(index) = usize::try_from(index) {
+                        open_existing_comment_editor(&ui, &mut state, index);
+                    }
+                }
+            }
+        }
+    });
+
+    ui.on_comment_delete({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(index) = usize::try_from(index) {
+                        delete_comment(&ui, &mut state, index);
+                    }
+                }
+            }
+        }
+    });
+
+    ui.on_comment_go({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(index) = usize::try_from(index) {
+                        go_to_comment(&ui, &mut state, index);
+                    }
+                }
+            }
+        }
+    });
+
+    ui.on_comment_editor_save({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |text| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    save_comment_editor(&ui, &mut state, text.as_str());
+                }
+            }
+        }
+    });
+
+    ui.on_comment_editor_cancel({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    cancel_comment_editor(&ui, &mut state);
+                }
+            }
+        }
+    });
+
     ui.on_tool_clicked({
         let state = state.clone();
         let weak = weak.clone();
@@ -2404,9 +3319,13 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
 
     ui.on_quit_app({
         let state = state.clone();
+        let weak = weak.clone();
         move || {
-            if let Ok(mut state) = state.try_borrow_mut() {
-                persist_state(&mut state);
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    persist_window_geometry(&ui, &mut state);
+                    persist_state(&mut state);
+                }
             }
             let _ = slint::quit_event_loop();
         }
@@ -2482,7 +3401,7 @@ mod tests {
         let ready = TOOL_CATALOG.iter().filter(|tool| tool.ready).count();
         assert_eq!(ready, 1);
         assert!(TOOL_CATALOG[0].ready);
-        assert!(TOOL_CATALOG.len() >= 12);
+        assert!(TOOL_CATALOG.len() >= 15);
         for tool in TOOL_CATALOG {
             assert!(!tool.title.trim().is_empty());
             assert!(!tool.description.trim().is_empty());
@@ -2492,6 +3411,95 @@ mod tests {
         for pair in TOOL_CATALOG.windows(2) {
             assert_ne!(pair[0].title, pair[1].title);
         }
+        for expected in [
+            "Split PDF",
+            "Merge PDF",
+            "Compress PDF",
+            "Export PDF",
+            "Import PDF",
+            "OCR / Scan",
+            "Organize Pages",
+            "Add Watermark",
+        ] {
+            let tool = TOOL_CATALOG
+                .iter()
+                .find(|tool| tool.title == expected)
+                .unwrap_or_else(|| panic!("missing tool template: {expected}"));
+            assert!(!tool.ready, "{expected} should stay a template placeholder");
+        }
+    }
+
+    #[test]
+    fn highlight_upsert_recolors_same_range_in_place() {
+        let mut highlights = Vec::new();
+        let range = TextRange::new(4, 12);
+        assert!(!upsert_highlight_in(
+            &mut highlights,
+            2,
+            range,
+            HighlightColor::Yellow
+        ));
+        assert_eq!(highlights.len(), 1);
+
+        assert!(upsert_highlight_in(
+            &mut highlights,
+            2,
+            range,
+            HighlightColor::Green
+        ));
+        assert_eq!(highlights.len(), 1);
+        assert_eq!(highlights[0].color, HighlightColor::Green);
+
+        // Same character range on another page is a distinct highlight.
+        assert!(!upsert_highlight_in(
+            &mut highlights,
+            3,
+            range,
+            HighlightColor::Pink
+        ));
+        // Different range on the same page is also distinct.
+        assert!(!upsert_highlight_in(
+            &mut highlights,
+            2,
+            TextRange::new(12, 20),
+            HighlightColor::Pink
+        ));
+        assert_eq!(highlights.len(), 3);
+    }
+
+    #[test]
+    fn clear_page_highlights_only_removes_that_page() {
+        let mut highlights = vec![
+            TextHighlight {
+                page_index: 0,
+                range: TextRange::new(0, 4),
+                color: HighlightColor::Yellow,
+            },
+            TextHighlight {
+                page_index: 1,
+                range: TextRange::new(0, 4),
+                color: HighlightColor::Green,
+            },
+            TextHighlight {
+                page_index: 1,
+                range: TextRange::new(6, 10),
+                color: HighlightColor::Pink,
+            },
+        ];
+        assert_eq!(remove_page_highlights(&mut highlights, 1), 2);
+        assert_eq!(highlights.len(), 1);
+        assert_eq!(highlights[0].page_index, 0);
+        assert_eq!(remove_page_highlights(&mut highlights, 1), 0);
+    }
+
+    #[test]
+    fn comment_preview_uses_first_nonempty_line_and_ellipsizes() {
+        assert_eq!(comment_preview("First line\nSecond line"), "First line");
+        let long = "x".repeat(60);
+        let preview = comment_preview(&long);
+        assert!(preview.ends_with('…'));
+        assert_eq!(preview.chars().count(), 49);
+        assert_eq!(comment_preview("Short note"), "Short note");
     }
 
     #[test]

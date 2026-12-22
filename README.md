@@ -28,14 +28,18 @@ the first recent item; clicking it or any recent entry opens the document. Use
 with PDFium). Documents open on a synthetic hardcover built from metadata
 (title, author, page count); all PDF pages, including the first and last, are
 inside the book. The reader remembers the last reading location per document
-and reopens there, including across restarts. The desktop shell also includes
+and reopens there, including across restarts; the app window also reopens at
+its remembered screen position and size. The desktop shell also includes
 document-wide text search with highlighted matches and snippets (`Ctrl/Cmd+F`),
 drag text selection with copy (`Ctrl/Cmd+C`) and persistent yellow/green/pink
-highlights, an explicit per-page rotation picker, a grouped icon-only dockable
-toolbar (defaulting to a left vertical dock) with hover tooltips, hold-Space
-drag panning while zoomed, an About/shortcuts dialog, and `↑`/`↓` zoom
-shortcuts. The welcome page lists the ready Flipbook Reader plus placeholder
-template pages for common PDF tools.
+highlights (choose a color before selecting, recolor/remove existing
+highlights, or clear page/document highlights), an in-app page context menu, a
+Comment tool with persisted per-document comments, an explicit per-page
+rotation picker, a grouped icon-only dockable toolbar (defaulting to a left
+vertical dock) with hover tooltips, hold-Space drag panning while zoomed, an
+About/shortcuts dialog, and `↑`/`↓` zoom shortcuts. The welcome page lists the
+ready Flipbook Reader plus placeholder template pages for common PDF tools
+(including split, merge, compress, export/convert, and import).
 
 `libpdfium` is loaded dynamically at runtime. The app checks `PDFIUM_LIB_PATH`,
 then the executable directory, then the development `shared/vendor/pdfium/` folder.
@@ -82,7 +86,7 @@ See:
 │   ├── contracts/            # pustaka-contract: stable logical API
 │   └── engine/               # pustaka-engine: backend boundary, engine, session
 ├── platform/
-│   └── desktop/              # pustaka-platform-desktop: dialogs, paths, recents, positions, highlights, clipboard, sound, prefs
+│   └── desktop/              # pustaka-platform-desktop: dialogs, paths, recents, positions, highlights, comments, clipboard, sound, prefs
 ├── apps/
 │   └── desktop/              # pustaka-desktop: Slint app shell
 ├── scripts/

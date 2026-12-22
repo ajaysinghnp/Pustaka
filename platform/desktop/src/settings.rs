@@ -1,18 +1,29 @@
-//! Small persisted UI preferences (currently page-turn sound on/off).
+//! Small persisted UI preferences: page-turn sound and window geometry.
 
 use std::fs;
 use std::io;
 use std::path::Path;
 
+/// Screen position and size of the app window in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Preferences {
     sound_enabled: bool,
+    window_geometry: Option<WindowGeometry>,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             sound_enabled: true,
+            window_geometry: None,
         }
     }
 }
@@ -20,18 +31,37 @@ impl Default for Preferences {
 impl Preferences {
     pub fn load(path: &Path) -> Self {
         let mut preferences = Self::default();
+        let mut x = None;
+        let mut y = None;
+        let mut width = None;
+        let mut height = None;
         if let Ok(contents) = fs::read_to_string(path) {
             for line in contents.lines() {
                 let Some((key, value)) = line.split_once('=') else {
                     continue;
                 };
-                if key.trim() == "sound_enabled" {
-                    match value.trim() {
+                match key.trim() {
+                    "sound_enabled" => match value.trim() {
                         "false" | "0" | "off" => preferences.sound_enabled = false,
                         "true" | "1" | "on" => preferences.sound_enabled = true,
                         _ => {}
-                    }
+                    },
+                    "window_x" => x = value.trim().parse::<i32>().ok(),
+                    "window_y" => y = value.trim().parse::<i32>().ok(),
+                    "window_width" => width = value.trim().parse::<u32>().ok(),
+                    "window_height" => height = value.trim().parse::<u32>().ok(),
+                    _ => {}
                 }
+            }
+        }
+        if let (Some(x), Some(y), Some(width), Some(height)) = (x, y, width, height) {
+            if width >= 200 && height >= 200 {
+                preferences.window_geometry = Some(WindowGeometry {
+                    x,
+                    y,
+                    width,
+                    height,
+                });
             }
         }
         preferences
@@ -41,7 +71,14 @@ impl Preferences {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(path, format!("sound_enabled={}\n", self.sound_enabled))
+        let mut out = format!("sound_enabled={}\n", self.sound_enabled);
+        if let Some(geometry) = self.window_geometry {
+            out.push_str(&format!(
+                "window_x={}\nwindow_y={}\nwindow_width={}\nwindow_height={}\n",
+                geometry.x, geometry.y, geometry.width, geometry.height
+            ));
+        }
+        fs::write(path, out)
     }
 
     pub fn sound_enabled(&self) -> bool {
@@ -50,6 +87,14 @@ impl Preferences {
 
     pub fn set_sound_enabled(&mut self, enabled: bool) {
         self.sound_enabled = enabled;
+    }
+
+    pub fn window_geometry(&self) -> Option<WindowGeometry> {
+        self.window_geometry
+    }
+
+    pub fn set_window_geometry(&mut self, geometry: Option<WindowGeometry>) {
+        self.window_geometry = geometry;
     }
 }
 
@@ -69,25 +114,40 @@ mod tests {
     #[test]
     fn sound_is_enabled_by_default() {
         assert!(Preferences::default().sound_enabled());
+        assert_eq!(Preferences::default().window_geometry(), None);
     }
 
     #[test]
-    fn round_trips_sound_preference() {
+    fn round_trips_sound_preference_and_window_geometry() {
         let path = temp_path("prefs");
         let mut preferences = Preferences::default();
         preferences.set_sound_enabled(false);
+        let geometry = WindowGeometry {
+            x: -420,
+            y: 180,
+            width: 1280,
+            height: 820,
+        };
+        preferences.set_window_geometry(Some(geometry));
         preferences.save(&path).expect("save preferences");
 
         let loaded = Preferences::load(&path);
         assert!(!loaded.sound_enabled());
+        assert_eq!(loaded.window_geometry(), Some(geometry));
         let _ = fs::remove_file(path);
     }
 
     #[test]
-    fn ignores_malformed_preferences() {
+    fn ignores_malformed_preferences_and_incomplete_geometry() {
         let path = temp_path("prefs-bad");
-        fs::write(&path, "sound_enabled=maybe\nother=1\n").expect("write preferences");
-        assert!(Preferences::load(&path).sound_enabled());
+        fs::write(
+            &path,
+            "sound_enabled=maybe\nwindow_x=10\nwindow_y=20\nwindow_width=oops\nwindow_height=400\n",
+        )
+        .expect("write preferences");
+        let loaded = Preferences::load(&path);
+        assert!(loaded.sound_enabled());
+        assert_eq!(loaded.window_geometry(), None);
         let _ = fs::remove_file(path);
     }
 }

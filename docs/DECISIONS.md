@@ -359,3 +359,75 @@ Status values: `proposed`, `accepted`, `superseded`.
   - **Per-page overlay buttons on every page** — deferred; picker plus menu/shortcuts keeps the book face unobstructed and toolbar compact.
 - **Consequences:**
   - Tests assert single-page rotation leaves neighbors untouched; the picker adds a modal-style popover to the stage chrome.
+
+## D-020 — In-app page context menu and highlight recolor/clear controls
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** Page actions were split across the toolbar and menus, so there was no direct target-aware action for a clicked page/highlight/comment. Highlight color could only be changed while a selection was active, existing highlights could not be recolored, and clearing highlights lacked explicit page/document commands.
+- **Decision:**
+  - Add an in-app overlay context menu opened by right-clicking an open page (including edge/corner zones, selection/comment surfaces, highlight positions, and comment pins). The shell maps the pointer into normalized page coordinates, resolves the clicked side/page and any highlight or comment at that point, and clamps the menu card inside the window.
+  - Context actions are conditional: rotate the clicked page left/right, choose/recolor the highlight color (applies immediately when a highlight was clicked; otherwise sets the active color), remove the clicked highlight, clear highlights on the clicked page, clear all highlights in the document, and add/edit/delete the comment at that point.
+  - Keep yellow/green/pink highlight color swatches visible in the toolbar (in addition to the selection action bar) so a color can be chosen before selecting text. Re-applying the same color/range updates the existing highlight in place instead of stacking duplicates.
+  - Add "Clear All Highlights" to the Edit menu and context actions; page-clear removes only highlights on the clicked page.
+- **Why:**
+  - Coordinates page actions to the exact page/target the user clicked and reduces hunting through global chrome.
+  - Color-before-select and in-place recolor match the mental model of a physical highlighter.
+- **Alternatives considered:**
+  - **Global-only highlight color dropdown** — rejected; still requires a selection or navigation away from the target.
+  - **Default browser/native context menu interception** — rejected; Slint needs an in-app overlay for cross-platform page content.
+- **Consequences:**
+  - Right-click handlers must stay wired on new page-surface/TouchArea overlays; the base context surface sits under hit targets and interactive surfaces forward right-clicks.
+  - Context menu geometry uses window logical pixels; off-screen clamping is best-effort within the app window.
+
+## D-021 — Persistent anchored page comments
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** Readers need to attach notes to specific page contents, keep them across restarts per document, and view/edit/delete them later without adding a full annotation-authoring backend.
+- **Decision:**
+  - Extend the core contract with `CommentId` (`u64`) and `PageComment { id, page_index, x, y, text }`. Anchors are display-normalized top-left coordinates in intrinsic page space (unrotated) and are rotated for display like selection/highlight geometry.
+  - Add a `CommentStore` platform adapter (`comments.rs`) persisting `comments.txt` grouped by canonical document path, with escaped multiline/tab text, per-document caps, deduplication of replaced entries, and malformed-line tolerance.
+  - Add a Comment toolbar tool (`TextTool::Comment`): clicking a page opens a multiline editor for a new comment there; numbered pins mark comments on visible pages and clicking a pin edits it. Add a comments drawer listing `Page N · position`, text preview, and Go/Edit/Delete actions, plus right-click context entries for add/edit/delete.
+  - Comments are loaded on document open, saved on create/edit/delete/close, and cleared from shell state when closing a document.
+- **Why:**
+  - Small contract + platform store follows the existing highlights/positions pattern and stays portable to mobile/web.
+  - Multiline comments with explicit edit/delete/jump satisfy the requested attach/view/manage workflow without pretending to write PDF annotations back into the file.
+- **Alternatives considered:**
+  - **Write PDF annotation objects** — deferred; requires authoring/write-back support and is out of scope for Phase 1.
+  - **Single-line comments only** — rejected; notes commonly need line breaks.
+- **Consequences:**
+  - Comment anchors rotate with pages but do not reflow with text extraction changes (same limitation as highlights).
+  - `comments.txt` stays local per device; no sync.
+
+## D-022 — Persisted desktop window geometry
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** Reading-position recall worked per document, but the desktop app itself reopened at the default window location/size instead of remembering where the user placed it on screen.
+- **Decision:**
+  - Extend `Preferences` (`preferences.txt`) with optional physical `WindowGeometry { x, y, width, height }` alongside `sound_enabled`. Incomplete, malformed, or too-small geometry is ignored on load.
+  - On startup (before `run()`), restore the window size and position from saved physical pixels via Slint's `Window::set_size`/`set_position`. On quit-menu, normal window close/event-loop exit, and app exit, read `Window::size()`/`position()` and save.
+  - Skip saving geometry while the window is fullscreen so fullscreen bounds do not overwrite the windowed placement.
+- **Why:**
+  - Uses Slint's cross-platform window API and existing preferences file without adding platform dependencies or document-keyed data.
+  - Physical coordinates preserve position across mixed-DPI displays better than logical coordinates.
+- **Alternatives considered:**
+  - **Store geometry in reading positions or highlights** — rejected; window placement is an app preference, not per-document content.
+  - **OS-specific window-state libraries** — deferred; unnecessary for basic location/size recall in Phase 1.
+- **Consequences:**
+  - If a monitor is disconnected, the saved position is applied as-is; display-visibility clamping is a future refinement.
+  - Wayland compositors may ignore requested positions; macOS/Windows/X11 honor placement.
+
+## D-023 — Expanded welcome PDF tool templates (Import/Export)
+
+- **Status:** accepted
+- **Date:** 2026-12-22
+- **Context:** The welcome Tools launcher should visibly include basic common PDF tools such as split, merge, compress, export, and import as functional template/placeholder pages even though their deeper functionality comes later.
+- **Decision:**
+  - Extend `TOOL_CATALOG` with explicit **Import PDF** and **Export PDF** template entries (alongside Merge, Split, Compress, OCR/Scan, Organize Pages, Convert PDF, Extract Text, Print, Protect/Unlock, Sign & Fill, Redact, Add Watermark, Page Numbers).
+  - Keep every non-reader entry `ready: false`, opening its existing template/placeholder page with planned capabilities and a placeholder notice; tools catalog tests assert the required tool names and that they remain placeholders.
+- **Why:**
+  - Makes the requested tool surface concrete and testable without scaffolding speculative engines or editing features.
+- **Consequences:**
+  - New tools should be added to `TOOL_CATALOG` first and promoted to `ready: true` only when implemented.

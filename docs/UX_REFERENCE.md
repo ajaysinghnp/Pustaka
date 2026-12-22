@@ -28,11 +28,17 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
 ### Should-have (Phase 1.x)
 - Page-turn sound (on/off, persisted).
 - Recent files.
-- Reopen last document/page (desktop resumes each document's saved reading
-  position across restarts).
+- Reopen last document/page and remember app window position/size across
+  restarts (desktop implemented).
 - Text search with result highlights/navigation (desktop implemented).
-- Text selection/copy and persistent text highlighting (desktop implemented).
-- Print (welcome template page placeholder present).
+- Text selection/copy and persistent text highlighting with color choice,
+  recoloring, and page/document clearing (desktop implemented).
+- Page comments anchored to page locations, persisted per document, with pin
+  markers, comment list, edit, delete, and jump-to-page (desktop implemented).
+- In-app page context menu for rotation, highlights, and comments (desktop
+  implemented).
+- Print and common PDF tools (welcome template/placeholder pages present,
+  including split, merge, compress, export/convert, and import).
 - Rotate view (explicit individual per-page rotation picker implemented).
 - Dark/light UI theme.
 - Smooth inertial feel / polished flip shadow/curl.
@@ -103,9 +109,24 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
 - Text selection/copy and highlighting: the toolbar Select tool switches page
   drags to text selection (blue overlay) with a floating action bar for Copy,
   Highlight, Clear, and yellow/green/pink color swatches (`Ctrl/Cmd+C` copies,
-  `Esc` clears). The Highlight tool drags text directly into a color highlight;
-  clicking an existing highlight removes it. Highlights persist per document
-  and follow page rotation.
+  `Esc` clears). The same color swatches stay visible in the toolbar before a
+  selection so the next highlight color can be chosen up front. The Highlight
+  tool drags text directly into a color highlight; clicking an existing
+  highlight removes it, and right-clicking a highlight recolors or removes it.
+  Highlights persist per document and follow page rotation.
+- In-app page context menu: right-clicking a page opens a menu at the click for
+  that page/target with actions to rotate the clicked page left/right, set or
+  recolor highlight color, remove the clicked highlight, clear highlights on
+  that page, clear all document highlights, and add/edit/delete a comment at
+  that point.
+- Page comments: the Comment tool attaches comments at a clicked page location
+  (or right-click > Add comment here), shown as numbered pins. Clicking a pin
+  opens a multiline editor; the comments panel lists all comments for the
+  document with Go/Edit/Delete actions. Comments persist per document in
+  `comments.txt` and follow page rotation.
+- Window location memory: the desktop app reopens at its previous screen
+  position and size (unless it exited fullscreen), persisted in
+  `preferences.txt`.
 - Resume: each document's last stable location (spread/page/cover) is saved and
   restored on reopen, including after restarting the app.
 - Zoom panning: when zoomed in, holding Space changes the stage cursor to a
@@ -124,9 +145,9 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   `←`/`→`, PageUp/PageDown, Space, and Home/End keep page navigation.
 - The initial screen is a welcome/home page with a scrollable tools list
   (Flipbook Reader ready now; common PDF tools such as Merge, Split, Compress,
-  OCR/Scan, Organize Pages, Convert, Extract Text, Print, Protect, Sign & Fill,
-  Redact, Watermark, and Page Numbers open prepared template/placeholder pages
-  with planned capabilities) and recent documents. The built-in sample PDF is
+  Import PDF, Export/Convert, OCR/Scan, Organize Pages, Extract Text, Print,
+  Protect, Sign & Fill, Redact, Watermark, and Page Numbers open prepared
+  template/placeholder pages with planned capabilities) and recent documents. The built-in sample PDF is
   always the first recent entry; clicking any recent entry or **Open PDF** opens
   the document. **File > Home** returns to this page.
 

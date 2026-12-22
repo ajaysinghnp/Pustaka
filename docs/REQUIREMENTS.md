@@ -14,7 +14,7 @@ Build a native, installable PDF flipbook reader that feels like reading a real b
 ## 3. Non-goals (for Phase 1)
 
 - No Electron/Tauri-style webview desktop shell as the primary implementation.
-- No full PDF editing/annotation authoring suite (basic persistent text highlights are supported; broader authoring stays out of scope).
+- No full PDF editing/annotation authoring suite (basic persistent text highlights and page comments are supported; broader authoring stays out of scope).
 - No cloud account/sync requirement.
 - No DRM system.
 - No mobile/web shipping in Phase 1 (only contract readiness).
@@ -49,9 +49,11 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - Page flip sound (toggleable).
 - Search text within document.
 - Recent files list.
-- Remember last opened page per document (implemented).
-- Text selection/copy and highlighting (implemented).
-- Print (placeholder template page in tools launcher).
+- Remember last opened page per document and app window position/size across restarts (implemented).
+- Text selection/copy, highlight color choice, and recoloring/clearing highlights (implemented).
+- Page comments attached to page locations and persisted per document (implemented).
+- In-app page context menu for rotation, highlights, and comments (implemented).
+- Print and common PDF tools (welcome template/placeholder pages present).
 - Rotate view (implemented per page).
 - Dark/light app chrome.
 
@@ -83,6 +85,13 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - FR-P2: App uses native file open dialog.
 - FR-P3: App is packageable/installable per OS.
 - FR-P4: App works offline for local PDFs.
+- FR-P5: The app window remembers its screen location and size across restarts.
+
+### 6.5 Annotations and page context (desktop Phase 1.x)
+- FR-A1: Right-clicking a page opens an in-app context menu anchored at the click with actions for that clicked page/target.
+- FR-A2: Users can choose a highlight color before selecting text, recolor an existing highlight, remove one highlight, clear highlights on the clicked page, and clear all highlights in the document.
+- FR-A3: A Comment tool attaches comments to a page location; comments persist per document and can be viewed, jumped to, edited, and deleted.
+- FR-A4: The welcome Tools launcher lists common PDF tools (split, merge, compress, export/convert, import, and others) that open template/placeholder pages; deeper tool functionality is intentionally deferred.
 
 ## 7. Non-functional requirements
 
