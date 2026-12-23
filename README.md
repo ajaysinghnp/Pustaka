@@ -27,19 +27,26 @@ the first recent item; clicking it or any recent entry opens the document. Use
 **Open PDF** in the welcome page or the File menu to read local PDF files (loaded
 with PDFium). Documents open on a synthetic hardcover built from metadata
 (title, author, page count); all PDF pages, including the first and last, are
-inside the book. The reader remembers the last reading location per document
-and reopens there, including across restarts; the app window also reopens at
-its remembered screen position and size. The desktop shell also includes
-document-wide text search with highlighted matches and snippets (`Ctrl/Cmd+F`),
-drag text selection with copy (`Ctrl/Cmd+C`) and persistent yellow/green/pink
-highlights (choose a color before selecting, recolor/remove existing
-highlights, or clear page/document highlights), an in-app page context menu, a
-Comment tool with persisted per-document comments, an explicit per-page
-rotation picker, a grouped icon-only dockable toolbar (defaulting to a left
-vertical dock) with hover tooltips, hold-Space drag panning while zoomed, an
-About/shortcuts dialog, and `↑`/`↓` zoom shortcuts. The welcome page lists the
-ready Flipbook Reader plus placeholder template pages for common PDF tools
-(including split, merge, compress, export/convert, and import).
+inside the book, with an optional persisted **Use PDF First & Last Pages as
+Covers** toggle (default off) that prints the PDF's first/last pages onto the
+existing hardcover shell while skipping them in interior navigation. The reader
+remembers the last reading location per document and reopens there, including
+across restarts; the app window also reopens at its remembered screen position
+and size. The desktop shell also includes document-wide text search with
+highlighted matches and snippets (`Ctrl/Cmd+F`), drag text selection with copy
+(`Ctrl/Cmd+C`) and persistent yellow/green/pink highlights (choose a color
+before selecting, recolor/remove existing highlights, or clear page/document
+highlights), an in-app page context menu, a Comment tool with persisted
+per-document comments, Draw and Text tools for freehand ink strokes and
+multiline text boxes over the PDF layer (persisted per document in
+`strokes.txt` and `text-annotations.txt`), Copy Page Image / Export Page as
+PNG, presentation mode (`F5`) with show/hide annotations and drawing/text
+controls, an explicit per-page rotation picker, a grouped icon-only dockable
+toolbar (defaulting to a left vertical dock) with hover tooltips, hold-Space
+drag panning while zoomed, an About/shortcuts dialog, and `↑`/`↓` zoom
+shortcuts. The welcome page lists the ready Flipbook Reader plus placeholder
+template pages for common PDF tools (including split, merge, compress,
+export/convert, and import).
 
 `libpdfium` is loaded dynamically at runtime. The app checks `PDFIUM_LIB_PATH`,
 then the executable directory, then the development `shared/vendor/pdfium/` folder.
@@ -86,7 +93,7 @@ See:
 │   ├── contracts/            # pustaka-contract: stable logical API
 │   └── engine/               # pustaka-engine: backend boundary, engine, session
 ├── platform/
-│   └── desktop/              # pustaka-platform-desktop: dialogs, paths, recents, positions, highlights, comments, clipboard, sound, prefs
+│   └── desktop/              # pustaka-platform-desktop: dialogs, paths, recents, positions, highlights, comments, strokes/text notes, image export, clipboard, sound, prefs
 ├── apps/
 │   └── desktop/              # pustaka-desktop: Slint app shell
 ├── scripts/

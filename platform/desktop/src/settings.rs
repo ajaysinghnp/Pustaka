@@ -25,6 +25,9 @@ pub struct Preferences {
     workspace_dir: Option<String>,
     /// Faster (half-duration) page-flip animation.
     flip_fast: bool,
+    /// Render the PDF's first and last pages as the physical hardcovers
+    /// instead of metadata-only synthetic covers.
+    cover_pages_from_pdf: bool,
     window_geometry: Option<WindowGeometry>,
 }
 
@@ -38,6 +41,7 @@ impl Default for Preferences {
             tools_pane_compact: false,
             workspace_dir: None,
             flip_fast: false,
+            cover_pages_from_pdf: false,
             window_geometry: None,
         }
     }
@@ -82,6 +86,11 @@ impl Preferences {
                         "true" | "1" | "on" => preferences.flip_fast = true,
                         _ => {}
                     },
+                    "cover-pages-from-pdf" | "cover_pages_from_pdf" => match value.trim() {
+                        "false" | "0" | "off" => preferences.cover_pages_from_pdf = false,
+                        "true" | "1" | "on" => preferences.cover_pages_from_pdf = true,
+                        _ => {}
+                    },
                     "window_x" => x = value.trim().parse::<i32>().ok(),
                     "window_y" => y = value.trim().parse::<i32>().ok(),
                     "window_width" => width = value.trim().parse::<u32>().ok(),
@@ -108,8 +117,12 @@ impl Preferences {
             fs::create_dir_all(parent)?;
         }
         let mut out = format!(
-            "sound_enabled={}\nsound-volume={}\ntools-pane-compact={}\nflip-fast={}\n",
-            self.sound_enabled, self.sound_volume, self.tools_pane_compact, self.flip_fast
+            "sound_enabled={}\nsound-volume={}\ntools-pane-compact={}\nflip-fast={}\ncover-pages-from-pdf={}\n",
+            self.sound_enabled,
+            self.sound_volume,
+            self.tools_pane_compact,
+            self.flip_fast,
+            self.cover_pages_from_pdf
         );
         if let Some(dir) = &self.workspace_dir {
             out.push_str(&format!("workspace-dir={dir}\n"));
@@ -163,6 +176,14 @@ impl Preferences {
         self.flip_fast = fast;
     }
 
+    pub fn cover_pages_from_pdf(&self) -> bool {
+        self.cover_pages_from_pdf
+    }
+
+    pub fn set_cover_pages_from_pdf(&mut self, enabled: bool) {
+        self.cover_pages_from_pdf = enabled;
+    }
+
     pub fn window_geometry(&self) -> Option<WindowGeometry> {
         self.window_geometry
     }
@@ -200,6 +221,7 @@ mod tests {
         preferences.set_sound_volume(45);
         preferences.set_tools_pane_compact(true);
         preferences.set_flip_fast(true);
+        preferences.set_cover_pages_from_pdf(true);
         preferences.set_workspace_dir(Some("/books".to_string()));
         let geometry = WindowGeometry {
             x: -420,
@@ -215,6 +237,7 @@ mod tests {
         assert_eq!(loaded.sound_volume(), 45);
         assert!(loaded.tools_pane_compact());
         assert!(loaded.flip_fast());
+        assert!(loaded.cover_pages_from_pdf());
         assert_eq!(loaded.workspace_dir(), Some("/books"));
         assert_eq!(loaded.window_geometry(), Some(geometry));
         let _ = fs::remove_file(path);
@@ -233,6 +256,7 @@ mod tests {
         assert_eq!(loaded.sound_volume(), DEFAULT_SOUND_VOLUME);
         assert!(!loaded.tools_pane_compact());
         assert!(!loaded.flip_fast());
+        assert!(!loaded.cover_pages_from_pdf());
         assert_eq!(loaded.workspace_dir(), None);
         assert_eq!(loaded.window_geometry(), None);
         let _ = fs::remove_file(path);

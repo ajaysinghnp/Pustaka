@@ -71,6 +71,8 @@ Actions (initial):
 - `SetRotation` (document-level view rotation)
 - `RotatePage { page_index, clockwise }` (rotates one page by ±90° and stores
   the extra clockwise rotation per page)
+- `SetPdfCoverPages(enabled)` (treats the first and last PDF pages as physical
+  front/back covers; disabled by default)
 - `ToggleFullscreen` (shell-owned but state may be tracked)
 
 `ReaderState`:
@@ -78,8 +80,15 @@ Actions (initial):
 - `page_count`
 - `view_mode`
 - `spread` (whether the current layout shows two pages)
-- `at_front_cover` / `at_back_cover` (synthetic covers; no PDF page is visible)
-- `visible_pages[]` (current visible interior pages; empty while on a cover)
+- `at_front_cover` / `at_back_cover` (cover states; no PDF page is visible in
+  `visible_pages`)
+- `cover_pages_from_pdf` (whether the first/last PDF pages are acting as the
+  physical covers; short documents with fewer than two pages keep synthetic
+  covers)
+- `front_cover_page` / `back_cover_page` (PDF page indices rendered on the
+  hardcovers when `cover_pages_from_pdf` is on; `None` otherwise)
+- `visible_pages[]` (current visible interior pages; empty while on a cover;
+  first/last PDF pages are excluded when `cover_pages_from_pdf` is on)
 - `visible_page_rotations[]` (extra clockwise degrees per visible page, aligned
   with `visible_pages`; empty while on a cover)
 - `zoom`
@@ -103,14 +112,17 @@ Actions (initial):
   the document handle and returns no matches.
 
 ### Shell persistence note
-Reading positions, text highlights, and page comments are platform-shell data,
-not core document state. Desktop stores them in the app data directory keyed by
+Reading positions and page annotations (text highlights, page comments,
+freehand strokes, and free text boxes) are platform-shell data, not core
+document state. Desktop stores them in the app data directory keyed by
 canonical document path (and a stable key for the bundled demo): reading
-positions in `reading-positions.txt`, highlights in `highlights.txt`, and
-comments in `comments.txt`. It restores a position through `GoToPage` (plus
-`NextPage` for the synthetic back cover). Window position/size and the sound
-preference live in `preferences.txt` because they are app-window settings, not
-document data. Mobile/web shells should follow the same contract semantics.
+positions in `reading-positions.txt`, highlights in `highlights.txt`,
+comments in `comments.txt`, freehand ink strokes in `strokes.txt`, and free
+text annotations in `text-annotations.txt`. It restores a position through
+`GoToPage` (plus `NextPage` for the back cover). Window position/size, sound,
+compact-pane, flip-speed, cover-page, and workspace preferences live in
+`preferences.txt` because they are app settings, not document data. Mobile/web
+shells should follow the same contract semantics.
 
 ### 6. Page text, selection & highlights (Phase 1.x — desktop implementation)
 - `page_text(handle, page_index) -> PageText`
@@ -140,6 +152,20 @@ document data. Mobile/web shells should follow the same contract semantics.
   persisted page annotation contract type. `(x, y)` is a normalized top-left
   anchor in intrinsic page space (before shell-side extra rotation); shells
   rotate the anchor for display and own per-document comment storage.
+- Freehand and free-text overlay contract types (shell-persisted, PDF remains
+  read-only):
+  - `NormalizedPoint { x, y }` — a point in intrinsic display-normalized
+    `[0, 1]` page coordinates with `rotated_clockwise(degrees)` rotation helper.
+  - `InkColor` (`ink`, `red`, `blue`, `green`) — shared annotation ink/text
+    color with string keys for persistence.
+  - `PageStroke { page_index, color, width, points }` — a freehand stroke where
+    `width` is a fraction of displayed page width and points are
+    `NormalizedPoint`s in intrinsic page space; shell overlays rotate points for
+    display and draw above the PDF page.
+  - `TextAnnotationId` (`u64`) and
+    `PageTextAnnotation { id, page_index, x, y, text, color, size }` — a free
+    text box anchored at top-left `(x, y)` in intrinsic page space; `size` is
+    the font height as a fraction of page height.
 
 ### 7. Events
 - `document_loaded`

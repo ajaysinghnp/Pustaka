@@ -534,3 +534,48 @@ Status values: `proposed`, `accepted`, `superseded`.
   - Toolbar, tile, swatch, comment-pin, and pane-toggle tooltips are visible on hover after the standard delay.
   - Text highlighting looks like ink on the page; selection remains distinct through its blue fill.
   - The outer corners and side edges of a page always belong to page-turn triggers, even with text tools active; interior text selection is unaffected.
+
+## D-029 — Optional PDF first/last pages as physical covers
+
+- **Status:** accepted
+- **Date:** 2026-12-23
+- **Context:** The default synthetic hardcovers are built from metadata, but some PDFs already include designed front and back covers as their first and last pages. Readers need a way to show that PDF cover content on the existing hardcover shell without losing the leather rim, spine, tooling, sheen, or book pagination behavior.
+- **Decision:**
+  - Extend the core contract with `ReaderAction::SetPdfCoverPages(bool)` and `ReaderState { cover_pages_from_pdf, front_cover_page, back_cover_page }`.
+  - `ReaderSession` keeps synthetic covers by default. When enabled (requires at least two pages), the first and last PDF pages render as the physical front/back covers and are excluded from interior spreads/single navigation; `GoToPage`, spread alignment, and position normalization map first/last pages to the cover states and clamp short documents safely. Toggling the mode normalizes the current position.
+  - Persist `cover-pages-from-pdf` in `preferences.txt` (default off). Expose the toggle as View > Use PDF First & Last Pages as Covers, in Settings > Covers and presentation, and `toggle_pdf_covers` in the shell.
+  - Render the cover page images with the PDF page rotation/aspect and display them inside the existing hardcover chrome: `ClosedHardcover` prints the page in its art area (leaving the leather rim and tooling intact), and `CoverPlate` paints the page under the tooling/spine falloff so cover-opening/closing transitions preserve the current look.
+  - Also fix the compact tools pane alignment: use a 70px pane (40px exact content column after 14px padding and 1px border), a 40px start-aligned compact header without the full-pane spacer, and a 40×40 / 20px-glyph toggle matching the icon tiles.
+- **Why:**
+  - Cover-page pagination belongs in portable session state so mobile/web shells can reuse the same semantics.
+  - Rendering the PDF pages inside the existing board chrome preserves the hardcover identity while showing real cover content.
+- **Alternatives considered:**
+  - **Replace the hardcover with the raw PDF page** — rejected; loses the realistic leather/spine/tooling framing.
+  - **Always treat first/last pages as covers** — rejected; hides real content for PDFs without designed covers, so the default stays off.
+- **Consequences:**
+  - Document keys/preferences continue to be independent of cover mode; toggling may adjust the current reading position.
+  - One-page PDFs ignore PDF cover mode and keep synthetic covers.
+
+## D-030 — Shell-side drawing/text annotations, page image copy/export, and presentation mode
+
+- **Status:** accepted
+- **Date:** 2026-12-23
+- **Context:** Readers asked to draw and add text directly over the PDF page layer, copy or export the page as an image, and present the book fullscreen with annotations and presentation controls. The PDF file itself remains read-only.
+- **Decision:**
+  - Extend the contract with `NormalizedPoint` (+ `rotated_clockwise`), `InkColor`, `PageStroke`, `TextAnnotationId`, and `PageTextAnnotation` (intrinsic display-normalized coordinates, width/height fractions).
+  - Add platform persistence stores `StrokeStore` (`strokes.txt`) and `TextNoteStore` (`text-annotations.txt`) keyed by canonical document path, matching the existing highlights/comments pattern with escaped text, caps, and malformed-line tolerance.
+  - Add desktop Draw and Text tools (`TextTool::Draw`/`Text`), slide-out ink bar (Ink/Red/Blue/Green, Thin/Medium/Thick), drag-to-draw surfaces, text placement/editor dialog with edit/delete, rotation-aware `Path`/text overlays above the PDF, and Edit/context cleanup actions (`Clear Drawings & Text on This Page`, `Clear All Drawings & Text`).
+  - Add page image copy/export: `ImageClipboard::set_image_rgba` via `arboard` image-data, `FileDialog::save_png` via `rfd`, and a dependency-free RGBA8 PNG encoder (`image_export.rs`, stored DEFLATE blocks). Current/context page renders use existing page rotations; shell annotations are not flattened.
+  - Add presentation mode (F5/View/Settings): fullscreen, hidden toolbar/search/comments/status/welcome chrome, a clean stage with a bottom bar (prev/next, page label, show/hide annotations, Draw/Text toggles, Exit), Esc exit restoring prior fullscreen state, and `annotations-visible` gating of saved highlights/comments/drawings/text so slides can be shown clean.
+- **Why:**
+  - Coordinates and color types live in the portable contract so future shells can reuse annotation semantics.
+  - Storing overlays separately keeps PDF rendering/read-only guarantees and avoids adding heavy annotation/PDF-writing dependencies.
+  - A stored-DEFLATE PNG encoder avoids extra image-codec crates while writing standards-compliant lossless PNGs.
+- **Alternatives considered:**
+  - **Write annotations into the PDF** — deferred; would require authoring/write-back support and larger dependencies.
+  - **Add an image codec crate** — rejected; lossless stored-DEFLATE PNG is sufficient and dependency-free.
+  - **Include annotations in page exports** — deferred; export currently captures the rendered PDF page bitmap at page rotation.
+- **Consequences:**
+  - Annotation data is device-local per document; clearing a page/document removes overlay data but never edits the PDF.
+  - Presentation mode toggles fullscreen and restores the prior fullscreen state on exit or document close.
+  - `arboard` now enables its `image-data` feature (and transitive image dependencies) in the desktop platform crate.

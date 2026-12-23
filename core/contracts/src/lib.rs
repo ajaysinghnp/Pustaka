@@ -368,6 +368,103 @@ pub struct TextHighlight {
 /// Stable per-document identifier for a comment annotation.
 pub type CommentId = u64;
 
+/// A point in display-normalized `[0, 1]` page coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct NormalizedPoint {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl NormalizedPoint {
+    pub fn new(x: f32, y: f32) -> Self {
+        Self {
+            x: x.clamp(0.0, 1.0),
+            y: y.clamp(0.0, 1.0),
+        }
+    }
+
+    /// Rotate this point clockwise by a multiple of 90 degrees within the
+    /// displayed page box.
+    pub fn rotated_clockwise(self, degrees: u16) -> Self {
+        match degrees % 360 {
+            90 => Self {
+                x: 1.0 - self.y,
+                y: self.x,
+            },
+            180 => Self {
+                x: 1.0 - self.x,
+                y: 1.0 - self.y,
+            },
+            270 => Self {
+                x: self.y,
+                y: 1.0 - self.x,
+            },
+            _ => self,
+        }
+    }
+}
+
+/// Ink color shared by freehand strokes and free text annotations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InkColor {
+    #[default]
+    Ink,
+    Red,
+    Blue,
+    Green,
+}
+
+impl InkColor {
+    pub fn as_key(self) -> &'static str {
+        match self {
+            Self::Ink => "ink",
+            Self::Red => "red",
+            Self::Blue => "blue",
+            Self::Green => "green",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key.trim() {
+            "ink" | "black" => Some(Self::Ink),
+            "red" => Some(Self::Red),
+            "blue" => Some(Self::Blue),
+            "green" => Some(Self::Green),
+            _ => None,
+        }
+    }
+}
+
+/// A persisted freehand stroke drawn over a PDF page.
+///
+/// Points use display-normalized intrinsic page coordinates (before
+/// shell-side extra rotation), so strokes stay anchored when the page is
+/// rotated or zoomed. `width` is a fraction of the displayed page width.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageStroke {
+    pub page_index: PageIndex,
+    pub color: InkColor,
+    pub width: f32,
+    pub points: Vec<NormalizedPoint>,
+}
+
+/// Stable per-document identifier for a free text annotation.
+pub type TextAnnotationId = u64;
+
+/// A persisted free text box placed over a PDF page. `(x, y)` is the top-left
+/// anchor in intrinsic display-normalized page coordinates; `size` is the font
+/// height as a fraction of the page height.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageTextAnnotation {
+    pub id: TextAnnotationId,
+    pub page_index: PageIndex,
+    pub x: f32,
+    pub y: f32,
+    pub text: String,
+    pub color: InkColor,
+    pub size: f32,
+}
+
 /// A user comment attached to a location on a page. The anchor coordinates are
 /// display-normalized `[0, 1]` top-left page coordinates in the page's
 /// intrinsic orientation (before shell-side extra rotation), so comments stay
@@ -438,6 +535,13 @@ pub struct ReaderState {
     /// True when the book is closed on its synthetic back cover. No PDF page
     /// is visible in this state; `visible_pages` is empty.
     pub at_back_cover: bool,
+    /// True when the document's first and last PDF pages act as the physical
+    /// front/back covers instead of synthetic metadata covers.
+    pub cover_pages_from_pdf: bool,
+    /// PDF page rendered as the front cover when `cover_pages_from_pdf` is on.
+    pub front_cover_page: Option<PageIndex>,
+    /// PDF page rendered as the back cover when `cover_pages_from_pdf` is on.
+    pub back_cover_page: Option<PageIndex>,
     /// Pages currently visible, in reading order. Empty while resting on a
     /// synthetic front/back cover.
     pub visible_pages: Vec<PageIndex>,
@@ -466,6 +570,9 @@ pub enum ReaderAction {
         page_index: PageIndex,
         clockwise: bool,
     },
+    /// Treat the document's first and last PDF pages as the physical front and
+    /// back covers, leaving the remaining pages as interior content.
+    SetPdfCoverPages(bool),
     SetViewport(Viewport),
 }
 
@@ -750,5 +857,32 @@ mod tests {
         assert_eq!(text.caret_index_at(0.11, 0.12), 0);
         assert_eq!(text.caret_index_at(0.14, 0.12), 1);
         assert_eq!(text.caret_index_at(0.23, 0.22), 10);
+    }
+
+    #[test]
+    fn normalized_point_rotates_clockwise_around_page_box() {
+        let point = NormalizedPoint { x: 0.2, y: 0.3 };
+        assert_eq!(point.rotated_clockwise(0), point);
+        let r90 = point.rotated_clockwise(90);
+        assert!((r90.x - 0.7).abs() < 1e-6 && (r90.y - 0.2).abs() < 1e-6);
+        let r180 = point.rotated_clockwise(180);
+        assert!((r180.x - 0.8).abs() < 1e-6 && (r180.y - 0.7).abs() < 1e-6);
+        let r270 = point.rotated_clockwise(270);
+        assert!((r270.x - 0.3).abs() < 1e-6 && (r270.y - 0.8).abs() < 1e-6);
+        assert_eq!(point.rotated_clockwise(360), point);
+    }
+
+    #[test]
+    fn ink_color_keys_round_trip() {
+        for color in [
+            InkColor::Ink,
+            InkColor::Red,
+            InkColor::Blue,
+            InkColor::Green,
+        ] {
+            assert_eq!(InkColor::from_key(color.as_key()), Some(color));
+        }
+        assert_eq!(InkColor::from_key("black"), Some(InkColor::Ink));
+        assert_eq!(InkColor::from_key("purple"), None);
     }
 }

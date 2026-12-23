@@ -27,6 +27,9 @@ pub struct ReaderSession {
     rotation: u16,
     /// Extra clockwise rotation per page index (0, 90, 180, 270).
     page_rotations: Vec<u16>,
+    /// When true, the first and last PDF pages are physical covers and the
+    /// pages between them are interior content.
+    cover_pages_from_pdf: bool,
     viewport: Viewport,
     spread_breakpoint_px: f32,
 }
@@ -40,6 +43,7 @@ impl ReaderSession {
             zoom: ZoomMode::FitPage,
             rotation: 0,
             page_rotations: vec![0; page_count as usize],
+            cover_pages_from_pdf: false,
             viewport,
             spread_breakpoint_px: DEFAULT_SPREAD_BREAKPOINT_PX,
         }
@@ -68,6 +72,50 @@ impl ReaderSession {
         }
     }
 
+    /// Whether PDF pages are being used as physical covers.
+    pub fn cover_pages_from_pdf(&self) -> bool {
+        self.cover_pages_from_pdf && self.cover_page_mode()
+    }
+
+    fn cover_page_mode(&self) -> bool {
+        self.cover_pages_from_pdf && self.page_count >= 2
+    }
+
+    fn first_content_page(&self) -> PageIndex {
+        if self.cover_page_mode() {
+            1
+        } else {
+            0
+        }
+    }
+
+    fn last_content_page(&self) -> PageIndex {
+        if self.cover_page_mode() {
+            self.page_count.saturating_sub(2)
+        } else {
+            self.last_page()
+        }
+    }
+
+    fn has_interior_pages(&self) -> bool {
+        self.page_count > 0 && self.first_content_page() <= self.last_content_page()
+    }
+
+    fn first_content_spread(&self) -> PageIndex {
+        self.first_content_page()
+    }
+
+    fn last_content_start(&self) -> PageIndex {
+        let last = self.last_content_page();
+        let first = self.first_content_spread();
+        if self.is_spread() && last > first {
+            let offset = last - first;
+            first + offset - (offset % 2)
+        } else {
+            last
+        }
+    }
+
     /// Extra clockwise rotation in degrees for one page (0 when none or out of
     /// range).
     pub fn page_rotation(&self, page_index: PageIndex) -> u16 {
@@ -85,6 +133,7 @@ impl ReaderSession {
             .iter()
             .map(|&page| self.page_rotation(page))
             .collect();
+        let cover_pages = self.cover_page_mode();
         ReaderState {
             current_page: self.current_page(),
             page_count: self.page_count,
@@ -92,6 +141,9 @@ impl ReaderSession {
             spread,
             at_front_cover: self.position == Position::FrontCover,
             at_back_cover: self.position == Position::BackCover,
+            cover_pages_from_pdf: cover_pages,
+            front_cover_page: cover_pages.then_some(0),
+            back_cover_page: cover_pages.then_some(self.last_page()),
             visible_pages,
             visible_page_rotations,
             zoom: self.zoom,
@@ -122,6 +174,10 @@ impl ReaderSession {
                     *rotation = (*rotation + delta) % 360;
                 }
             }
+            ReaderAction::SetPdfCoverPages(enabled) => {
+                self.cover_pages_from_pdf = enabled;
+                self.normalize_after_cover_change();
+            }
             ReaderAction::SetViewport(viewport) => {
                 self.viewport = viewport;
                 self.clamp_position();
@@ -135,10 +191,16 @@ impl ReaderSession {
             return;
         }
         self.position = match self.position {
-            Position::FrontCover => Position::Page(0),
+            Position::FrontCover => {
+                if self.has_interior_pages() {
+                    Position::Page(self.first_content_page())
+                } else {
+                    Position::BackCover
+                }
+            }
             Position::Page(page) => {
                 let next = page.saturating_add(self.page_step());
-                if next < self.page_count {
+                if next <= self.last_content_page() {
                     Position::Page(next)
                 } else {
                     Position::BackCover
@@ -153,14 +215,22 @@ impl ReaderSession {
             return;
         }
         self.position = match self.position {
-            Position::BackCover => Position::Page(self.last_content_start()),
+            Position::BackCover => {
+                if self.has_interior_pages() {
+                    Position::Page(self.last_content_start())
+                } else {
+                    Position::FrontCover
+                }
+            }
             Position::Page(page) => {
-                if page == 0 {
+                let first = self.first_content_page();
+                if page <= first {
                     Position::FrontCover
                 } else if self.is_spread() {
-                    Position::Page(page.saturating_sub(2))
+                    let back = page.saturating_sub(2).max(first);
+                    Position::Page(back)
                 } else {
-                    Position::Page(page.saturating_sub(1))
+                    Position::Page(page.saturating_sub(1).max(first))
                 }
             }
             Position::FrontCover => Position::FrontCover,
@@ -172,10 +242,29 @@ impl ReaderSession {
             self.position = Position::FrontCover;
             return;
         }
-        let page = page_index.min(self.last_page());
+        if self.cover_page_mode() {
+            if page_index == 0 {
+                self.position = Position::FrontCover;
+                return;
+            }
+            if page_index >= self.last_page() {
+                self.position = Position::BackCover;
+                return;
+            }
+        }
+        if !self.has_interior_pages() {
+            self.position = if self.cover_page_mode() {
+                Position::BackCover
+            } else {
+                Position::FrontCover
+            };
+            return;
+        }
+        let first = self.first_content_spread();
+        let page = page_index.clamp(first, self.last_content_page());
         let page = if self.is_spread() {
-            // Spreads start on even zero-based indices: [0,1], [2,3], ...
-            page - (page % 2)
+            let offset = page - first;
+            first + offset - (offset % 2)
         } else {
             page
         };
@@ -188,9 +277,19 @@ impl ReaderSession {
                 self.position = Position::FrontCover;
                 return;
             }
-            let page = page.min(self.last_page());
+            if !self.has_interior_pages() {
+                self.position = if self.cover_page_mode() {
+                    Position::BackCover
+                } else {
+                    Position::FrontCover
+                };
+                return;
+            }
+            let first = self.first_content_spread();
+            let page = page.clamp(first, self.last_content_page());
             let page = if self.is_spread() {
-                page - (page % 2)
+                let offset = page - first;
+                first + offset - (offset % 2)
             } else {
                 page
             };
@@ -198,17 +297,27 @@ impl ReaderSession {
         }
     }
 
-    fn last_page(&self) -> PageIndex {
-        self.page_count.saturating_sub(1)
+    fn normalize_after_cover_change(&mut self) {
+        match self.position {
+            Position::FrontCover | Position::BackCover => {}
+            Position::Page(page) => {
+                if self.cover_page_mode() {
+                    if page == 0 {
+                        self.position = Position::FrontCover;
+                    } else if page >= self.last_page() {
+                        self.position = Position::BackCover;
+                    } else {
+                        self.clamp_position();
+                    }
+                } else {
+                    self.clamp_position();
+                }
+            }
+        }
     }
 
-    fn last_content_start(&self) -> PageIndex {
-        let last = self.last_page();
-        if self.is_spread() {
-            last - (last % 2)
-        } else {
-            last
-        }
+    fn last_page(&self) -> PageIndex {
+        self.page_count.saturating_sub(1)
     }
 
     fn page_step(&self) -> u32 {
@@ -241,7 +350,8 @@ impl ReaderSession {
             return vec![first];
         }
 
-        if first + 1 < self.page_count {
+        let last_content = self.last_content_page();
+        if first < last_content {
             vec![first, first + 1]
         } else {
             vec![first]
@@ -471,5 +581,75 @@ mod tests {
         assert_eq!(state.visible_pages, Vec::<PageIndex>::new());
         assert!(!state.can_next);
         assert!(!state.can_prev);
+    }
+
+    #[test]
+    fn pdf_cover_pages_skip_first_and_last_in_interior_navigation() {
+        let mut s = session(6, 1200.0);
+        s.dispatch(ReaderAction::SetPdfCoverPages(true));
+        let state = s.state();
+        assert!(state.cover_pages_from_pdf);
+        assert_eq!(state.front_cover_page, Some(0));
+        assert_eq!(state.back_cover_page, Some(5));
+        assert!(state.at_front_cover);
+
+        let first = s.dispatch(ReaderAction::NextPage);
+        assert_eq!(first.visible_pages, vec![1, 2]);
+        let second = s.dispatch(ReaderAction::NextPage);
+        assert_eq!(second.visible_pages, vec![3, 4]);
+        let back = s.dispatch(ReaderAction::NextPage);
+        assert!(back.at_back_cover);
+        assert_eq!(back.visible_pages, Vec::<PageIndex>::new());
+        assert!(!back.can_next);
+
+        let prev = s.dispatch(ReaderAction::PrevPage);
+        assert_eq!(prev.visible_pages, vec![3, 4]);
+        let prev = s.dispatch(ReaderAction::PrevPage);
+        assert_eq!(prev.visible_pages, vec![1, 2]);
+        let front = s.dispatch(ReaderAction::PrevPage);
+        assert!(front.at_front_cover);
+
+        assert!(s.dispatch(ReaderAction::GoToPage(0)).at_front_cover);
+        assert!(s.dispatch(ReaderAction::GoToPage(5)).at_back_cover);
+        assert_eq!(
+            s.dispatch(ReaderAction::GoToPage(2)).visible_pages,
+            vec![1, 2]
+        );
+        assert_eq!(
+            s.dispatch(ReaderAction::GoToPage(3)).visible_pages,
+            vec![3, 4]
+        );
+    }
+
+    #[test]
+    fn pdf_cover_pages_handle_short_documents_and_toggling() {
+        let mut two = session(2, 1200.0);
+        two.dispatch(ReaderAction::SetPdfCoverPages(true));
+        assert!(two.state().at_front_cover);
+        assert!(two.dispatch(ReaderAction::NextPage).at_back_cover);
+        assert!(two.dispatch(ReaderAction::PrevPage).at_front_cover);
+
+        let mut three = session(3, 1200.0);
+        three.dispatch(ReaderAction::SetPdfCoverPages(true));
+        let middle = three.dispatch(ReaderAction::NextPage);
+        assert_eq!(middle.visible_pages, vec![1]);
+        let back = three.dispatch(ReaderAction::NextPage);
+        assert!(back.at_back_cover);
+        assert_eq!(
+            three.dispatch(ReaderAction::PrevPage).visible_pages,
+            vec![1]
+        );
+
+        let mut toggled = session(4, 1200.0);
+        toggled.dispatch(ReaderAction::GoToPage(0));
+        assert_eq!(toggled.state().visible_pages, vec![0, 1]);
+        toggled.dispatch(ReaderAction::SetPdfCoverPages(true));
+        assert!(toggled.state().at_front_cover);
+        toggled.dispatch(ReaderAction::NextPage);
+        assert_eq!(toggled.state().visible_pages, vec![1, 2]);
+        toggled.dispatch(ReaderAction::SetPdfCoverPages(false));
+        // Page 1 belongs to the first spread once PDF cover pages are off.
+        assert_eq!(toggled.state().visible_pages, vec![0, 1]);
+        assert!(!toggled.cover_pages_from_pdf());
     }
 }

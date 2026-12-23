@@ -59,6 +59,22 @@ export struct ToolItem {
     icon: string,
 }
 
+export struct StrokeItem {
+    commands: string,
+    kind: int,
+    width: float,
+    draft: bool,
+}
+
+export struct TextNoteItem {
+    index: int,
+    x: float,
+    y: float,
+    text: string,
+    kind: int,
+    size: float,
+}
+
 // ---------------------------------------------------------------------------
 // Reusable chrome
 // ---------------------------------------------------------------------------
@@ -887,10 +903,21 @@ component CoverPlate inherits Rectangle {
     in property <string> meta: "";
     in property <bool> back: false;
     in property <bool> spine-right: false;
+    in property <image> cover-page;
+    in property <bool> show-cover-page: false;
 
     clip: true;
     border-radius: 6px;
     background: @linear-gradient(145deg, #533024 0%, #3a2019 40%, #281410 74%, #3b211b 100%);
+
+    if root.show-cover-page : Image {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        source: root.cover-page;
+        image-fit: fill;
+    }
 
     // Soft spine-side falloff.
     Rectangle {
@@ -949,6 +976,7 @@ component CoverPlate inherits Rectangle {
 
     // Document metadata stamped on the cover.
     VerticalLayout {
+        visible: !root.show-cover-page;
         x: 30px;
         y: 32px;
         width: max(0px, parent.width - 60px);
@@ -1023,6 +1051,8 @@ component ClosedHardcover inherits Rectangle {
     in property <bool> back: false;
     in property <bool> spine-right: false;
     in property <float> lift: 0.0;
+    in property <bool> pdf-cover: false;
+    in property <image> cover-image;
 
     property <float> clamped-lift: max(0.0, min(1.0, self.lift));
     // The whole cover board pivots around the binding edge like a rigid
@@ -1112,6 +1142,15 @@ component ClosedHardcover inherits Rectangle {
         drop-shadow-offset-y: 12px + root.plane-sin * 9px;
         drop-shadow-offset-x: root.spine-right ? -root.plane-sin * 16px : root.plane-sin * 16px;
 
+        if root.pdf-cover : Image {
+            x: root.art-x;
+            y: root.art-y;
+            width: root.art-width;
+            height: root.art-height;
+            source: root.cover-image;
+            image-fit: fill;
+        }
+
         Rectangle {
             x: 0px;
             y: 0px;
@@ -1171,8 +1210,9 @@ component ClosedHardcover inherits Rectangle {
             if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
             if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
 
-            // Metadata cover plate set into the board rim.
-            CoverPlate {
+            // Metadata cover plate set into the board rim, or the PDF page
+            // itself printed across the board when PDF-cover mode is on.
+            if !root.pdf-cover : CoverPlate {
                 x: root.art-x;
                 y: root.art-y;
                 width: root.art-width;
@@ -1563,6 +1603,166 @@ component CommentEditorDialog inherits Rectangle {
     }
 }
 
+component TextEditorDialog inherits Rectangle {
+    in-out property <string> draft: "";
+    in property <string> title: "Add text";
+    in property <string> context: "";
+    in property <string> error: "";
+    in property <bool> can-delete: false;
+    in property <int> focus-tick: 0;
+    callback save(string);
+    callback cancel();
+    callback delete();
+
+    x: 0px;
+    y: 0px;
+    width: 100%;
+    height: 100%;
+    background: #000000a8;
+
+    init => {
+        if (root.focus-tick > 0) {
+            input.focus();
+        }
+    }
+
+    changed focus-tick => {
+        if (root.focus-tick > 0) {
+            input.focus();
+        }
+    }
+
+    TouchArea {
+        clicked => { root.cancel(); }
+    }
+
+    Rectangle {
+        width: min(470px, parent.width - 48px);
+        height: min(330px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 14px;
+        background: @linear-gradient(155deg, #1c232f 0%, #12171e 100%);
+        border-width: 1px;
+        border-color: #3d4a5c;
+        drop-shadow-color: #000000c0;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 14px;
+        clip: true;
+
+        TouchArea { }
+
+        VerticalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 16px;
+            padding-bottom: 14px;
+            spacing: 9px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                cross-axis-alignment: center;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+
+                    Text {
+                        text: root.title;
+                        color: #f4ede1;
+                        font-size: 16px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        text: root.context;
+                        color: #8f9eb0;
+                        font-size: 11px;
+                    }
+                }
+
+                ToolButton {
+                    text: "Close";
+                    width: 58px;
+                    height: 28px;
+                    clicked => { root.cancel(); }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: 8px;
+                background: #0d1218;
+                border-width: 1px;
+                border-color: input.has-focus ? #6f9bd4 : #344150;
+                clip: true;
+
+                input := TextInput {
+                    x: 11px;
+                    y: 9px;
+                    width: parent.width - 22px;
+                    height: parent.height - 18px;
+                    text <=> root.draft;
+                    color: #eef2f8;
+                    font-size: 13px;
+                    single-line: false;
+                    wrap: word-wrap;
+                    selection-background-color: #3e6091;
+                    selection-foreground-color: #ffffff;
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape) {
+                            root.cancel();
+                            return accept;
+                        }
+                        if (event.text == Key.Return && (event.modifiers.control || event.modifiers.meta)) {
+                            root.save(root.draft);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+
+            if root.error != "" : Text {
+                text: root.error;
+                color: #ff9898;
+                font-size: 11px;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                if root.can-delete : ToolButton {
+                    text: "Delete";
+                    width: 72px;
+                    height: 30px;
+                    clicked => { root.delete(); }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+
+                ToolButton {
+                    text: "Cancel";
+                    width: 72px;
+                    height: 30px;
+                    clicked => { root.cancel(); }
+                }
+
+                ToolButton {
+                    text: "Save text";
+                    primary: true;
+                    width: 96px;
+                    height: 30px;
+                    clicked => { root.save(root.draft); }
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Welcome page components
 // ---------------------------------------------------------------------------
@@ -1749,6 +1949,8 @@ export component MainWindow inherits Window {
 
     in-out property <image> left-page;
     in-out property <image> right-page;
+    in-out property <image> front-cover-image;
+    in-out property <image> back-cover-image;
     in-out property <image> old-left-page;
     in-out property <image> old-right-page;
     in-out property <image> peek-next-right;
@@ -1786,6 +1988,9 @@ export component MainWindow inherits Window {
     in-out property <int> sound-volume: 70;
     in-out property <bool> tools-pane-compact: false;
     in-out property <bool> flip-fast: false;
+    in-out property <bool> cover-pages-from-pdf: false;
+    in-out property <bool> presentation-mode: false;
+    in-out property <bool> presentation-annotations: true;
     in-out property <bool> settings-open: false;
     in-out property <int> settings-tab: 0;
     in-out property <bool> workspace-open: false;
@@ -1822,6 +2027,22 @@ export component MainWindow inherits Window {
     in-out property <bool> selection-active: false;
     in-out property <bool> has-right-page: false;
     in-out property <bool> has-any-highlights: false;
+    in-out property <bool> has-any-annotations: false;
+
+    // Freehand ink and free text annotations over pages.
+    in-out property <[StrokeItem]> left-strokes;
+    in-out property <[StrokeItem]> right-strokes;
+    in-out property <[TextNoteItem]> left-text-notes;
+    in-out property <[TextNoteItem]> right-text-notes;
+    in-out property <int> ink-color: 0;
+    in-out property <int> ink-width: 1;
+    in-out property <bool> text-editor-open: false;
+    in-out property <string> text-draft: "";
+    in-out property <string> text-editor-title: "Add text";
+    in-out property <string> text-editor-context: "";
+    in-out property <string> text-editor-error: "";
+    in-out property <bool> text-editor-can-delete: false;
+    in-out property <int> text-editor-focus-tick: 0;
 
     // Page comment pins, persisted comment list, and editor dialog.
     in-out property <[CommentPin]> left-comments;
@@ -1847,6 +2068,8 @@ export component MainWindow inherits Window {
     in-out property <string> context-comment-preview: "";
     in-out property <bool> context-has-page-highlights: false;
     in-out property <bool> context-has-any-highlights: false;
+    in-out property <bool> context-has-page-annotations: false;
+    in-out property <bool> context-has-any-annotations: false;
 
     // Explicit per-page rotation picker.
     in-out property <bool> show-rotate-menu: false;
@@ -1895,6 +2118,8 @@ export component MainWindow inherits Window {
 
     // Zoom panning: hold Space to grab and drag the zoomed book.
     property <bool> selecting: false;
+    property <bool> drawing-active: false;
+    property <bool> annotations-visible: !root.presentation-mode || root.presentation-annotations;
     property <bool> space-held: false;
     property <bool> pan-dragging: false;
     property <length> pan-x: 0px;
@@ -1913,6 +2138,11 @@ export component MainWindow inherits Window {
         root.pan-x = 0px;
         root.pan-y = 0px;
         root.pan-dragging = false;
+    }
+
+    changed tool-mode => {
+        root.selecting = false;
+        root.drawing-active = false;
     }
 
     changed page-label => {
@@ -1976,7 +2206,30 @@ export component MainWindow inherits Window {
     pure callback drop-can-accept(data-transfer) -> bool;
     callback drop-files(data-transfer);
     callback toggle-tools-pane();
+    callback toggle-pdf-covers();
     callback set-flip-fast(bool);
+    callback copy-page-image();
+    callback export-page-image();
+    callback context-copy-page-image();
+    callback context-export-page-image();
+    callback context-add-text();
+    callback context-clear-page-annotations();
+    callback context-clear-all-annotations();
+    callback drawing-begin(int, float, float);
+    callback drawing-update(int, float, float);
+    callback drawing-end();
+    callback ink-color-changed(int);
+    callback ink-width-changed(int);
+    callback clear-page-annotations();
+    callback clear-all-annotations();
+    callback text-place(int, float, float);
+    callback text-note-edit(int);
+    callback text-note-delete(int);
+    callback text-editor-save(string);
+    callback text-editor-cancel();
+    callback text-editor-delete();
+    callback toggle-presentation();
+    callback toggle-presentation-annotations();
     callback toggle-bookmark();
     callback context-toggle-bookmark();
     callback copy-page-text();
@@ -2040,6 +2293,11 @@ export component MainWindow inherits Window {
                 activated => { root.print-document(); }
             }
             MenuItem {
+                title: "Export Page as PNG…";
+                enabled: !root.welcome;
+                activated => { root.export-page-image(); }
+            }
+            MenuItem {
                 title: "Home";
                 enabled: !root.welcome;
                 activated => { root.home-clicked(); }
@@ -2095,6 +2353,26 @@ export component MainWindow inherits Window {
                 enabled: !root.welcome;
                 activated => { root.copy-page-text(); keys.focus(); }
             }
+            MenuItem {
+                title: "Copy Page Image";
+                enabled: !root.welcome;
+                activated => { root.copy-page-image(); keys.focus(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: root.tool-mode == 4 ? "Stop Drawing" : "Draw on Page";
+                checkable: true;
+                checked: root.tool-mode == 4;
+                enabled: !root.welcome;
+                activated => { root.set-tool(root.tool-mode == 4 ? 0 : 4); keys.focus(); }
+            }
+            MenuItem {
+                title: root.tool-mode == 5 ? "Stop Adding Text" : "Add Text to Page";
+                checkable: true;
+                checked: root.tool-mode == 5;
+                enabled: !root.welcome;
+                activated => { root.set-tool(root.tool-mode == 5 ? 0 : 5); keys.focus(); }
+            }
             MenuSeparator { }
             MenuItem {
                 title: "Close Search";
@@ -2111,6 +2389,16 @@ export component MainWindow inherits Window {
                 title: "Clear All Highlights";
                 enabled: !root.welcome && root.has-any-highlights;
                 activated => { root.clear-all-highlights(); keys.focus(); }
+            }
+            MenuItem {
+                title: "Clear Drawings & Text on This Page";
+                enabled: !root.welcome;
+                activated => { root.clear-page-annotations(); keys.focus(); }
+            }
+            MenuItem {
+                title: "Clear All Drawings & Text";
+                enabled: !root.welcome && root.has-any-annotations;
+                activated => { root.clear-all-annotations(); keys.focus(); }
             }
         }
 
@@ -2202,6 +2490,20 @@ export component MainWindow inherits Window {
                 checkable: true;
                 checked: root.tools-pane-compact;
                 activated => { root.toggle-tools-pane(); }
+            }
+            MenuItem {
+                title: "Use PDF First & Last Pages as Covers";
+                checkable: true;
+                checked: root.cover-pages-from-pdf;
+                enabled: !root.welcome;
+                activated => { root.toggle-pdf-covers(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: root.presentation-mode ? "Exit Presentation Mode" : "Start Presentation Mode";
+                shortcut: @keys(F5);
+                enabled: !root.welcome;
+                activated => { root.toggle-presentation(); }
             }
             MenuSeparator { }
             MenuItem {
@@ -2305,8 +2607,16 @@ export component MainWindow inherits Window {
         }
         key-pressed(event) => {
             if (event.text == Key.Escape) {
+                if (root.text-editor-open) {
+                    root.text-editor-cancel();
+                    return accept;
+                }
                 if (root.comment-editor-open) {
                     root.comment-editor-cancel();
+                    return accept;
+                }
+                if (root.presentation-mode) {
+                    root.toggle-presentation();
                     return accept;
                 }
                 if (root.print-open) {
@@ -2484,6 +2794,10 @@ export component MainWindow inherits Window {
                 root.toggle-fullscreen();
                 return accept;
             }
+            if (event.text == Key.F5) {
+                root.toggle-presentation();
+                return accept;
+            }
             reject
         }
         key-released(event) => {
@@ -2535,11 +2849,11 @@ export component MainWindow inherits Window {
             // ---------------------------------------------------------------
             stage-area := Rectangle {
                 visible: !root.welcome;
-                x: root.toolbar-position == 1 ? 92px : 0px;
-                y: root.toolbar-position == 0 ? 54px : 0px;
-                width: parent.width - ((root.toolbar-position == 1 || root.toolbar-position == 2) ? 92px : 0px);
-                height: parent.height - ((root.toolbar-position == 0 || root.toolbar-position == 3) ? 54px : 0px);
-                property <length> bottom-reserve: root.toolbar-position == 4 ? 68px : 0px;
+                x: root.presentation-mode ? 0px : (root.toolbar-position == 1 ? 92px : 0px);
+                y: root.presentation-mode ? 0px : (root.toolbar-position == 0 ? 54px : 0px);
+                width: parent.width - (root.presentation-mode ? 0px : ((root.toolbar-position == 1 || root.toolbar-position == 2) ? 92px : 0px));
+                height: parent.height - (root.presentation-mode ? 0px : ((root.toolbar-position == 0 || root.toolbar-position == 3) ? 54px : 0px));
+                property <length> bottom-reserve: root.presentation-mode ? 64px : (root.toolbar-position == 4 ? 68px : 0px);
                 background: @linear-gradient(160deg, #1b1f27 0%, #12151b 55%, #0a0c10 100%);
                 clip: true;
 
@@ -2557,8 +2871,8 @@ export component MainWindow inherits Window {
                     property <length> unit-height: max(
                         0px,
                         min(
-                            stage-area.height - stage-area.bottom-reserve - 84px,
-                            (stage-area.width - 120px) / max(0.05, self.layout-aspect)
+                            stage-area.height - stage-area.bottom-reserve - (root.presentation-mode ? 108px : 84px),
+                            (stage-area.width - (root.presentation-mode ? 64px : 120px)) / max(0.05, self.layout-aspect)
                         )
                     ) * root.zoom;
                     width: self.unit-height * root.display-aspect;
@@ -3010,6 +3324,8 @@ export component MainWindow inherits Window {
                                     meta: root.doc-meta;
                                     back: root.back-opening;
                                     spine-right: root.back-opening;
+                                    show-cover-page: root.cover-pages-from-pdf;
+                                    cover-page: root.back-opening ? root.back-cover-image : root.front-cover-image;
                                 }
 
                                 if !root.cover-opening && !root.back-opening : Image {
@@ -3102,6 +3418,8 @@ export component MainWindow inherits Window {
                                     meta: root.doc-meta;
                                     back: root.back-closing;
                                     spine-right: root.back-closing;
+                                    show-cover-page: root.cover-pages-from-pdf;
+                                    cover-page: root.back-closing ? root.back-cover-image : root.front-cover-image;
                                 }
 
                                 if !root.cover-closing && !root.back-closing : Image {
@@ -3392,7 +3710,7 @@ export component MainWindow inherits Window {
                             // Persisted text highlights and the active text
                             // selection. Same normalized page coordinates, with
                             // per-page extra rotation already applied by app.rs.
-                            if !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                            if root.annotations-visible && !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
                                 x: 0px;
                                 y: 0px;
                                 width: 100%;
@@ -3459,6 +3777,8 @@ export component MainWindow inherits Window {
                             back: root.at-back-cover;
                             spine-right: root.spine-on-right;
                             lift: page.closed-lift;
+                            pdf-cover: root.cover-pages-from-pdf;
+                            cover-image: root.at-back-cover ? root.back-cover-image : root.front-cover-image;
                         }
 
                         // Right-click context surface for the open page area.
@@ -3739,6 +4059,247 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    // Freehand drawing surface: active with the Draw tool.
+                    if root.tool-mode == 4 && root.annotations-visible && !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        background: transparent;
+
+                        draw-left := TouchArea {
+                            x: 0px;
+                            y: 0px;
+                            width: page.unit-width;
+                            height: 100%;
+                            mouse-cursor: crosshair;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    root.drawing-active = true;
+                                    root.drawing-begin(0, self.mouse-x / self.width, self.mouse-y / self.height);
+                                } else if (event.kind == PointerEventKind.move && root.drawing-active) {
+                                    root.drawing-update(0, self.mouse-x / self.width, self.mouse-y / self.height);
+                                } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.drawing-active) {
+                                    root.drawing-update(0, self.mouse-x / self.width, self.mouse-y / self.height);
+                                    root.drawing-active = false;
+                                    root.drawing-end();
+                                }
+                            }
+                        }
+
+                        if root.open-spread && root.has-right-page : TouchArea {
+                            x: page.spine-x;
+                            y: 0px;
+                            width: page.right-width;
+                            height: 100%;
+                            mouse-cursor: crosshair;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    root.drawing-active = true;
+                                    root.drawing-begin(1, self.mouse-x / self.width, self.mouse-y / self.height);
+                                } else if (event.kind == PointerEventKind.move && root.drawing-active) {
+                                    root.drawing-update(1, self.mouse-x / self.width, self.mouse-y / self.height);
+                                } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.drawing-active) {
+                                    root.drawing-update(1, self.mouse-x / self.width, self.mouse-y / self.height);
+                                    root.drawing-active = false;
+                                    root.drawing-end();
+                                }
+                            }
+                        }
+                    }
+
+                    // Free text placement surface: active with the Text tool.
+                    if root.tool-mode == 5 && root.annotations-visible && !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        background: transparent;
+
+                        TouchArea {
+                            x: 0px;
+                            y: 0px;
+                            width: page.unit-width;
+                            height: 100%;
+                            mouse-cursor: text;
+                            clicked => {
+                                root.text-place(0, self.mouse-x / self.width, self.mouse-y / self.height);
+                            }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
+                        }
+
+                        if root.open-spread && root.has-right-page : TouchArea {
+                            x: page.spine-x;
+                            y: 0px;
+                            width: page.right-width;
+                            height: 100%;
+                            mouse-cursor: text;
+                            clicked => {
+                                root.text-place(1, self.mouse-x / self.width, self.mouse-y / self.height);
+                            }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                    root.open-context-from-pointer(
+                                        self.absolute-position.x + self.mouse-x,
+                                        self.absolute-position.y + self.mouse-y
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    // Hand-drawn ink strokes and free text annotations over the PDF page.
+                    if root.annotations-visible && !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        background: transparent;
+
+                        for s[i] in root.left-strokes : Path {
+                            x: 0px;
+                            y: 0px;
+                            width: page.unit-width;
+                            height: page.height;
+                            viewbox-width: 1000;
+                            viewbox-height: 1000;
+                            commands: s.commands;
+                            fill: transparent;
+                            stroke: s.kind == 0 ? #202634 : (s.kind == 1 ? #d64545 : (s.kind == 2 ? #2f6fed : #2e9b5c));
+                            stroke-width: max(1.5px, s.width * page.unit-width);
+                            stroke-line-cap: round;
+                            stroke-line-join: round;
+                            opacity: s.draft ? 0.75 : 1.0;
+                            anti-alias: true;
+                        }
+
+                        if root.open-spread && root.has-right-page : Rectangle {
+                            background: transparent;
+
+                            for s[i] in root.right-strokes : Path {
+                                x: page.spine-x;
+                                y: 0px;
+                                width: page.right-width;
+                                height: page.height;
+                                viewbox-width: 1000;
+                                viewbox-height: 1000;
+                                commands: s.commands;
+                                fill: transparent;
+                                stroke: s.kind == 0 ? #202634 : (s.kind == 1 ? #d64545 : (s.kind == 2 ? #2f6fed : #2e9b5c));
+                                stroke-width: max(1.5px, s.width * page.right-width);
+                                stroke-line-cap: round;
+                                stroke-line-join: round;
+                                opacity: s.draft ? 0.75 : 1.0;
+                                anti-alias: true;
+                            }
+                        }
+
+                        for n[i] in root.left-text-notes : Rectangle {
+                            x: min(max(0px, page.unit-width - 60px), max(0px, page.unit-width * n.x));
+                            y: min(max(0px, page.height - 30px), max(0px, page.height * n.y));
+                            width: max(54px, min(page.unit-width * 0.36, 240px));
+                            height: max(26px, min(page.height * 0.2, 128px));
+                            border-radius: 4px;
+                            background: #fffbe8d8;
+                            border-width: 1px;
+                            border-color: #b9ab7a99;
+                            clip: true;
+
+                            Text {
+                                x: 5px;
+                                y: 3px;
+                                width: parent.width - 10px;
+                                height: parent.height - 6px;
+                                text: n.text;
+                                color: n.kind == 0 ? #202634 : (n.kind == 1 ? #b52f2f : (n.kind == 2 ? #2453b8 : #237a47));
+                                font-size: max(10px, min(40px, n.size * page.height));
+                                wrap: word-wrap;
+                                max-lines: 4;
+                                overflow: elide;
+                            }
+
+                            if root.tool-mode != 4 : TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.text-note-edit(n.index); }
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                        root.open-context-from-pointer(
+                                            self.absolute-position.x + self.mouse-x,
+                                            self.absolute-position.y + self.mouse-y
+                                        );
+                                    }
+                                }
+                            }
+
+                            Tooltip {
+                                text: @markdown("\{n.text}");
+                            }
+                        }
+
+                        if root.open-spread && root.has-right-page : Rectangle {
+                            background: transparent;
+
+                            for n[i] in root.right-text-notes : Rectangle {
+                                x: page.spine-x + min(max(0px, page.right-width - 60px), max(0px, page.right-width * n.x));
+                                y: min(max(0px, page.height - 30px), max(0px, page.height * n.y));
+                                width: max(54px, min(page.right-width * 0.36, 240px));
+                                height: max(26px, min(page.height * 0.2, 128px));
+                                border-radius: 4px;
+                                background: #fffbe8d8;
+                                border-width: 1px;
+                                border-color: #b9ab7a99;
+                                clip: true;
+
+                                Text {
+                                    x: 5px;
+                                    y: 3px;
+                                    width: parent.width - 10px;
+                                    height: parent.height - 6px;
+                                    text: n.text;
+                                    color: n.kind == 0 ? #202634 : (n.kind == 1 ? #b52f2f : (n.kind == 2 ? #2453b8 : #237a47));
+                                    font-size: max(10px, min(40px, n.size * page.height));
+                                    wrap: word-wrap;
+                                    max-lines: 4;
+                                    overflow: elide;
+                                }
+
+                                if root.tool-mode != 4 : TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.text-note-edit(n.index); }
+                                    pointer-event(event) => {
+                                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                            root.open-context-from-pointer(
+                                                self.absolute-position.x + self.mouse-x,
+                                                self.absolute-position.y + self.mouse-y
+                                            );
+                                        }
+                                    }
+                                }
+
+                                Tooltip {
+                                    text: @markdown("\{n.text}");
+                                }
+                            }
+                        }
+                    }
+
                     // Physical bookmark ribbons on bookmarked pages.
                     if root.left-bookmarked && !root.closed-single && !root.flipping && !root.single-transition : BookmarkRibbon {
                         x: page.unit-width * 0.74 - 11px;
@@ -3749,7 +4310,7 @@ export component MainWindow inherits Window {
                         y: -5px;
                     }
 
-                    if !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
+                    if root.annotations-visible && !root.closed-single && !root.flipping && !root.single-transition : Rectangle {
                         x: 0px;
                         y: 0px;
                         width: 100%;
@@ -4019,7 +4580,7 @@ export component MainWindow inherits Window {
             // Toolbar (dockable or floating)
             // ---------------------------------------------------------------
             toolbar := Rectangle {
-                visible: !root.welcome;
+                visible: !root.welcome && !root.presentation-mode;
                 property <bool> vertical: root.toolbar-vertical;
                 property <bool> floating: root.toolbar-floating;
                 property <bool> compact: root.width < 860px;
@@ -4262,6 +4823,34 @@ export component MainWindow inherits Window {
                                 keys.focus();
                             }
                         }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M4 20 L7 19 L19 7 L16 4 L4 16 Z M14 6 L17 9";
+                            tip: root.tool-mode == 4
+                                ? "Draw tool (on) · drag on a page to draw"
+                                : "Draw tool (drag on a page to draw over the PDF)";
+                            active: root.tool-mode == 4;
+                            enabled: !root.welcome && !root.flipping;
+                            clicked => {
+                                root.set-tool(root.tool-mode == 4 ? 0 : 4);
+                                keys.focus();
+                            }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M5 5 L19 5 M12 5 L12 19 M9 19 L15 19";
+                            tip: root.tool-mode == 5
+                                ? "Text tool (on) · click a page to add text"
+                                : "Text tool (click a page to add text over the PDF)";
+                            active: root.tool-mode == 5;
+                            enabled: !root.welcome && !root.flipping;
+                            clicked => {
+                                root.set-tool(root.tool-mode == 5 ? 0 : 5);
+                                keys.focus();
+                            }
+                        }
                     }
 
                     // Zoom controls + fit.
@@ -4424,7 +5013,7 @@ export component MainWindow inherits Window {
             // ---------------------------------------------------------------
             // Document search drawer
             // ---------------------------------------------------------------
-            if root.search-open && !root.welcome : Rectangle {
+            if root.search-open && !root.welcome && !root.presentation-mode : Rectangle {
                 property <bool> on-right-toolbar: root.toolbar-position == 2;
                 property <bool> on-bottom-toolbar: root.toolbar-position == 3;
                 property <bool> floating-bar: root.toolbar-position == 4;
@@ -4615,7 +5204,7 @@ export component MainWindow inherits Window {
             // ---------------------------------------------------------------
             // Document comments drawer
             // ---------------------------------------------------------------
-            if root.comments-open && !root.welcome : Rectangle {
+            if root.comments-open && !root.welcome && !root.presentation-mode : Rectangle {
                 property <bool> on-right-toolbar: root.toolbar-position == 2;
                 property <bool> on-bottom-toolbar: root.toolbar-position == 3;
                 property <bool> floating-bar: root.toolbar-position == 4;
@@ -5050,7 +5639,7 @@ export component MainWindow inherits Window {
                         // Tools launcher: ready reader plus placeholder
                         // template pages for the broader PDF tool catalog.
                         Rectangle {
-                            width: root.tools-pane-compact ? 68px : 290px;
+                            width: root.tools-pane-compact ? 70px : 290px;
                             vertical-stretch: 1;
                             border-radius: 14px;
                             background: #151a22ee;
@@ -5063,7 +5652,9 @@ export component MainWindow inherits Window {
                                 spacing: 8px;
 
                                 HorizontalLayout {
+                                    height: root.tools-pane-compact ? 40px : 24px;
                                     spacing: 8px;
+                                    alignment: start;
                                     cross-axis-alignment: center;
 
                                     if !root.tools-pane-compact : Text {
@@ -5072,7 +5663,7 @@ export component MainWindow inherits Window {
                                         font-size: 12px;
                                         font-weight: 700;
                                     }
-                                    Rectangle {
+                                    if !root.tools-pane-compact : Rectangle {
                                         horizontal-stretch: 1;
                                         background: transparent;
                                     }
@@ -5087,9 +5678,11 @@ export component MainWindow inherits Window {
                                     // View menu and Settings).
                                     Rectangle {
                                         // In the icon-only pane the toggle matches the
-                                        // 40x40 compact tool tiles and their 20px glyph.
+                                        // 40x40 compact tool tiles and their 20px glyph,
+                                        // and shares their left edge in the 40px column.
                                         width: root.tools-pane-compact ? 40px : 28px;
                                         height: root.tools-pane-compact ? 40px : 24px;
+                                        horizontal-stretch: 0;
                                         border-radius: root.tools-pane-compact ? 10px : 6px;
                                         background: pane-toggle.has-hover ? #2a3545 : #202732;
                                         border-width: 1px;
@@ -5698,6 +6291,7 @@ export component MainWindow inherits Window {
                                 ShortcutRow { keys: "Ctrl/⌘ C"; action: "Copy selected text"; }
                                 ShortcutRow { keys: "+ / − / 0"; action: "Zoom in / out / fit"; }
                                 ShortcutRow { keys: "F11 / F"; action: "Toggle fullscreen"; }
+                                ShortcutRow { keys: "F5"; action: "Start / exit presentation mode"; }
                                 ShortcutRow { keys: "M"; action: "Mute page-turn sound"; }
                                 ShortcutRow { keys: "Home / End"; action: "First / last page"; }
                                 ShortcutRow { keys: "Esc"; action: "Close search or dialog"; }
@@ -5886,6 +6480,34 @@ export component MainWindow inherits Window {
                                     label: "Compact tools pane (icons only)";
                                     checked: root.tools-pane-compact;
                                     toggled => { root.toggle-tools-pane(); }
+                                }
+
+                                Text {
+                                    text: "Covers and presentation";
+                                    color: #d9e2ee;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+
+                                CheckPill {
+                                    label: "Use PDF first & last pages as covers";
+                                    checked: root.cover-pages-from-pdf;
+                                    toggled => { root.toggle-pdf-covers(); }
+                                }
+
+                                Text {
+                                    text: "When on, the first and last PDF pages are printed onto the hardcover boards and skipped in interior navigation; the hardcover rim, spine, and tooling stay in place.";
+                                    color: #8f9eb0;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+
+                                ToolButton {
+                                    text: root.presentation-mode ? "Exit presentation mode" : "Start presentation mode (F5)";
+                                    width: 220px;
+                                    height: 30px;
+                                    enabled: !root.welcome;
+                                    clicked => { root.toggle-presentation(); }
                                 }
 
                                 Text {
@@ -6260,6 +6882,237 @@ export component MainWindow inherits Window {
                 }
             }
 
+            // Floating ink/text options bar, shown while Draw or Text tool is armed.
+            if (root.tool-mode == 4 || root.tool-mode == 5) && !root.welcome && !root.settings-open && !root.print-open && !root.show-about && !root.text-editor-open && !root.comment-editor-open : Rectangle {
+                x: max(8px, (parent.width - self.width) / 2);
+                y: root.presentation-mode ? 12px : (root.toolbar-position == 0 ? 64px : 12px);
+                width: min(parent.width - 16px, root.tool-mode == 5 ? 432px : 404px);
+                height: 42px;
+                border-radius: 10px;
+                background: #161b24ee;
+                border-width: 1px;
+                border-color: #3f4d63;
+                drop-shadow-color: #000000a0;
+                drop-shadow-blur: 18px;
+                drop-shadow-offset-y: 6px;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 8px;
+                    spacing: 6px;
+                    alignment: center;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: root.tool-mode == 4 ? "Ink" : "Text";
+                        color: #c7d1df;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+
+                    Rectangle {
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 10px;
+                        background: #202634;
+                        border-width: root.ink-color == 0 ? 2px : 1px;
+                        border-color: root.ink-color == 0 ? #ffffff : #596172;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.ink-color-changed(0); }
+                        }
+                        Tooltip { text: @markdown("Ink"); }
+                    }
+                    Rectangle {
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 10px;
+                        background: #d64545;
+                        border-width: root.ink-color == 1 ? 2px : 1px;
+                        border-color: root.ink-color == 1 ? #ffffff : #8c3d3d;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.ink-color-changed(1); }
+                        }
+                        Tooltip { text: @markdown("Red"); }
+                    }
+                    Rectangle {
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 10px;
+                        background: #2f6fed;
+                        border-width: root.ink-color == 2 ? 2px : 1px;
+                        border-color: root.ink-color == 2 ? #ffffff : #2f4d94;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.ink-color-changed(2); }
+                        }
+                        Tooltip { text: @markdown("Blue"); }
+                    }
+                    Rectangle {
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 10px;
+                        background: #2e9b5c;
+                        border-width: root.ink-color == 3 ? 2px : 1px;
+                        border-color: root.ink-color == 3 ? #ffffff : #2b6b46;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.ink-color-changed(3); }
+                        }
+                        Tooltip { text: @markdown("Green"); }
+                    }
+
+                    Rectangle {
+                        width: 1px;
+                        height: 20px;
+                        background: #344052;
+                    }
+
+                    ToolButton {
+                        text: root.tool-mode == 4 ? "Thin" : "Small";
+                        width: 52px;
+                        height: 28px;
+                        primary: root.ink-width == 0;
+                        clicked => { root.ink-width-changed(0); }
+                    }
+                    ToolButton {
+                        text: root.tool-mode == 4 ? "Med" : "Medium";
+                        width: 58px;
+                        height: 28px;
+                        primary: root.ink-width == 1;
+                        clicked => { root.ink-width-changed(1); }
+                    }
+                    ToolButton {
+                        text: root.tool-mode == 4 ? "Thick" : "Large";
+                        width: 54px;
+                        height: 28px;
+                        primary: root.ink-width == 2;
+                        clicked => { root.ink-width-changed(2); }
+                    }
+
+                    Rectangle {
+                        width: 1px;
+                        height: 20px;
+                        background: #344052;
+                    }
+
+                    ToolButton {
+                        text: "Done";
+                        width: 54px;
+                        height: 28px;
+                        clicked => {
+                            root.set-tool(0);
+                            keys.focus();
+                        }
+                    }
+                }
+            }
+
+            // Presentation controls: clean fullscreen stage with navigation,
+            // annotation visibility, and drawing/text tools.
+            if root.presentation-mode && !root.welcome && !root.text-editor-open && !root.comment-editor-open : Rectangle {
+                x: max(8px, (parent.width - self.width) / 2);
+                y: parent.height - self.height - 14px;
+                width: min(parent.width - 16px, 666px);
+                height: 46px;
+                border-radius: 12px;
+                background: #161b24ee;
+                border-width: 1px;
+                border-color: #3f4d63;
+                drop-shadow-color: #000000a0;
+                drop-shadow-blur: 20px;
+                drop-shadow-offset-y: 6px;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 7px;
+                    alignment: center;
+                    cross-axis-alignment: center;
+
+                    ToolButton {
+                        text: "‹";
+                        width: 34px;
+                        height: 30px;
+                        enabled: root.can-prev;
+                        clicked => { root.prev-clicked(); }
+                    }
+
+                    Text {
+                        text: root.page-label;
+                        width: 96px;
+                        height: 22px;
+                        color: #e8ecf3;
+                        font-size: 12px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    ToolButton {
+                        text: "›";
+                        width: 34px;
+                        height: 30px;
+                        enabled: root.can-next;
+                        clicked => { root.next-clicked(); }
+                    }
+
+                    Rectangle {
+                        width: 1px;
+                        height: 22px;
+                        background: #344052;
+                    }
+
+                    ToolButton {
+                        text: root.presentation-annotations ? "Hide annotations" : "Show annotations";
+                        width: 112px;
+                        height: 30px;
+                        primary: root.presentation-annotations;
+                        clicked => { root.toggle-presentation-annotations(); }
+                    }
+
+                    ToolButton {
+                        text: "Draw";
+                        width: 58px;
+                        height: 30px;
+                        primary: root.tool-mode == 4;
+                        clicked => {
+                            root.set-tool(root.tool-mode == 4 ? 0 : 4);
+                            keys.focus();
+                        }
+                    }
+
+                    ToolButton {
+                        text: "Text";
+                        width: 58px;
+                        height: 30px;
+                        primary: root.tool-mode == 5;
+                        clicked => {
+                            root.set-tool(root.tool-mode == 5 ? 0 : 5);
+                            keys.focus();
+                        }
+                    }
+
+                    Rectangle {
+                        width: 1px;
+                        height: 22px;
+                        background: #344052;
+                    }
+
+                    ToolButton {
+                        text: "Exit (Esc)";
+                        width: 86px;
+                        height: 30px;
+                        clicked => {
+                            root.toggle-presentation();
+                            keys.focus();
+                        }
+                    }
+                }
+            }
+
             // ---------------------------------------------------------------
             // In-app page context menu (native-menu styling: flat
             // translucent card, plain text rows with accent highlight)
@@ -6476,7 +7329,81 @@ export component MainWindow inherits Window {
                                 keys.focus();
                             }
                         }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #ffffff1f;
+                        }
+
+                        ContextMenuRow {
+                            text: "Add text here…";
+                            clicked => {
+                                root.context-add-text();
+                                keys.focus();
+                            }
+                        }
+
+                        if root.context-has-page-annotations : ContextMenuRow {
+                            text: "Clear drawings & text on this page";
+                            clicked => {
+                                root.context-clear-page-annotations();
+                                keys.focus();
+                            }
+                        }
+
+                        if root.context-has-any-annotations : ContextMenuRow {
+                            text: "Clear all drawings & text";
+                            clicked => {
+                                root.context-clear-all-annotations();
+                                keys.focus();
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: #ffffff1f;
+                        }
+
+                        ContextMenuRow {
+                            text: "Copy page image";
+                            clicked => {
+                                root.context-copy-page-image();
+                                keys.focus();
+                            }
+                        }
+
+                        ContextMenuRow {
+                            text: "Export page as PNG…";
+                            clicked => {
+                                root.context-export-page-image();
+                                keys.focus();
+                            }
+                        }
                     }
+                }
+            }
+
+            // ---------------------------------------------------------------
+            // Free text annotation editor dialog
+            // ---------------------------------------------------------------
+            if root.text-editor-open : TextEditorDialog {
+                draft <=> root.text-draft;
+                title: root.text-editor-title;
+                context: root.text-editor-context;
+                error: root.text-editor-error;
+                can-delete: root.text-editor-can-delete;
+                focus-tick: root.text-editor-focus-tick;
+                save(text) => {
+                    root.text-editor-save(text);
+                    keys.focus();
+                }
+                cancel => {
+                    root.text-editor-cancel();
+                    keys.focus();
+                }
+                delete => {
+                    root.text-editor-delete();
+                    keys.focus();
                 }
             }
 
@@ -6504,6 +7431,7 @@ export component MainWindow inherits Window {
         // Status bar
         // -------------------------------------------------------------------
         Rectangle {
+            visible: !root.presentation-mode;
             height: 26px;
             background: #0b0d11;
             border-width: 1px;

@@ -54,14 +54,18 @@ Owns:
 - Page count, page dimensions, outline/TOC, text extraction/search.
 - Rendering pages to a platform-neutral output (e.g., RGBA bitmap buffer + dimensions/scale).
 - Page cache and prefetch hints.
-- Document session state (current page, zoom, view mode, per-page rotation) as
-  pure state (no UI). The session owns hardcover pagination with synthetic
-  front/back covers:
+- Document session state (current page, zoom, view mode, per-page rotation, and
+  optional PDF cover-page mode) as pure state (no UI). The session owns
+  hardcover pagination with synthetic front/back covers by default:
   `FrontCover -> interior spreads (0-1, 2-3, ...) -> BackCover`, or single-page
   `FrontCover -> 0 -> 1 -> ... -> BackCover`. Covers own no PDF page and expose
   no visible pages; every PDF page, including the first and last, is interior
-  content. Shells render the pages reported as visible and build cover artwork
-  from document metadata.
+  content. When the shell enables `SetPdfCoverPages`, the first and last PDF
+  pages become the physical front/back covers and are skipped in interior
+  navigation (exposed as `front_cover_page`/`back_cover_page`) while the shell
+  preserves its hardcover chrome. Shells render the pages reported as visible
+  and build synthetic cover artwork from document metadata when PDF covers are
+  off.
 
 Does **not** own:
 - Native file dialogs.
@@ -74,6 +78,10 @@ Owns:
 - File picker/open-with paths.
 - Persistent settings/recent files storage location.
 - Audio output for UI cues (page-turn sound) behind a non-blocking adapter.
+- Clipboard (text and page RGBA image), native save dialogs, and
+  dependency-free PNG encoding for page image export.
+- Per-document persistence stores for shell annotations (highlights, comments,
+  freehand strokes, free text boxes) and reading positions.
 - Platform capabilities (fullscreen hooks, printing integration later).
 
 ### 3.3 App shells (`apps/`)
@@ -88,6 +96,16 @@ Owns:
 - Triggering UI cues (such as the page-turn sound) when an animation starts.
 - Document search presentation (search drawer, result list, page jumps, and
   normalized highlight overlays) consumed from the core search contract.
+- Shell-side annotation authoring: freehand ink strokes and free text boxes
+  drawn/text over the PDF page layer with rotation-aware overlays, ink options,
+  and per-document persistence (PDF files stay read-only).
+- Image copy/export of the rendered current or clicked page (PNG export
+  dialog and OS clipboard image).
+- Presentation mode: fullscreen, chrome-hidden stage with a bottom navigation
+  and annotation control bar, show/hide annotations, and existing keyboard
+  navigation.
+- Optional PDF first/last page hardcover rendering that preserves the existing
+  hardcover shell artwork and pagination semantics.
 - About/shortcuts dialog and product metadata display.
 - Packaging/build config for target OS.
 

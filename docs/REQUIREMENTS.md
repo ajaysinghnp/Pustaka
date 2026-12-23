@@ -14,7 +14,7 @@ Build a native, installable PDF flipbook reader that feels like reading a real b
 ## 3. Non-goals (for Phase 1)
 
 - No Electron/Tauri-style webview desktop shell as the primary implementation.
-- No full PDF editing/annotation authoring suite (basic persistent text highlights and page comments are supported; broader authoring stays out of scope).
+- No PDF file editing/write-back suite: shell-side annotations (persistent text highlights, page comments, freehand ink strokes, and free text boxes) are supported as overlays and stored per document; editing the original PDF stays out of scope.
 - No cloud account/sync requirement.
 - No DRM system.
 - No mobile/web shipping in Phase 1 (only contract readiness).
@@ -52,7 +52,11 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - Remember last opened page per document and app window position/size across restarts (implemented).
 - Text selection/copy, highlight color choice, and recoloring/clearing highlights (implemented).
 - Page comments attached to page locations and persisted per document (implemented).
-- In-app page context menu for rotation, highlights, and comments (implemented).
+- Freehand drawing and free text boxes over the PDF layer, persisted per document (implemented).
+- Image copy and PNG export of the current/clicked PDF page (implemented).
+- Presentation mode with annotation visibility, drawing/text tools, and navigation controls (implemented).
+- Optional PDF first/last pages rendered as physical hardcovers while preserving the hardcover look (implemented; default off).
+- In-app page context menu for rotation, highlights, comments, and drawings/text (implemented).
 - Print and common PDF tools (welcome template/placeholder pages present).
 - Rotate view (implemented per page).
 - Dark/light app chrome.
@@ -72,6 +76,7 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - FR-R4: User can navigate via TOC/outline when present.
 - FR-R5: Current page / total pages are always visible.
 - FR-R6: Page-turn animation reflects direction and progress.
+- FR-R7: Users can optionally treat the PDF's first and last pages as the physical hardcovers (default off); the hardcover board, spine, tooling, colors, and aspect are preserved and cover pages are skipped in interior navigation.
 
 ### 6.3 View
 - FR-V1: Single-page and spread modes are supported.
@@ -79,6 +84,7 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - FR-V3: Fullscreen mode is supported on desktop.
 - FR-V4: Layout responds to window resize.
 - FR-V5: Rendering preserves page aspect ratio and readability.
+- FR-V6: Presentation mode enters fullscreen, hides reader chrome, keeps page navigation and annotation visibility/tools available, and exits cleanly via Esc/F5 restoring prior fullscreen state.
 
 ### 6.4 Platform (desktop Phase 1)
 - FR-P1: App runs on Windows, macOS, Linux.
@@ -92,6 +98,9 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - FR-A2: Users can choose a highlight color before selecting text, recolor an existing highlight, remove one highlight, clear highlights on the clicked page, and clear all highlights in the document.
 - FR-A3: A Comment tool attaches comments to a page location; comments persist per document and can be viewed, jumped to, edited, and deleted.
 - FR-A4: The welcome Tools launcher lists common PDF tools (split, merge, compress, export/convert, import, and others) that open template/placeholder pages; deeper tool functionality is intentionally deferred.
+- FR-A5: Users can draw freehand ink strokes over the PDF layer with selectable ink color/width, rotation-aware rendering, and per-document persistence; drawings can be cleared per page or document.
+- FR-A6: Users can place multiline free text boxes over the PDF layer, edit or delete them, choose color/size, and persist them per document.
+- FR-A7: Users can copy the current or clicked page image to the clipboard and export it as a lossless PNG file via a native save dialog (rendered page; shell annotations are not flattened).
 
 ## 7. Non-functional requirements
 

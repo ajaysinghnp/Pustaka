@@ -82,8 +82,33 @@ feature in `pdfium-render = "=0.9.7"`.
   the click for that clicked page and target. Actions include rotating that page
   left/right, choosing/recoloring the highlight color, removing the clicked
   highlight, clearing highlights on that page, clearing all document
-  highlights, and adding/editing/deleting a comment at that point. Click outside
-  or press `Esc` to close it.
+  highlights, adding/editing/deleting a comment at that point, adding text at
+  that point, clearing drawings/text on that page or in the document, copying
+  the page image, and exporting the page as PNG. Click outside or press `Esc`
+  to close it.
+- **Drawing and text over the PDF**: the Draw tool drags freehand ink strokes
+  over visible pages with a floating ink bar (Ink/Red/Blue/Green, three
+  widths, Done); the Text tool clicks a page to open a multiline text editor
+  (Save/Cancel/Delete) for a free text box. Both overlay the PDF layer, follow
+  per-page rotation, and persist per document in `strokes.txt` and
+  `text-annotations.txt`; Edit and the context menu can clear page/document
+  drawings and text. PDF files themselves remain read-only.
+- **PDF cover-page mode**: **View > Use PDF First & Last Pages as Covers** or
+  Settings > Covers and presentation toggles a persisted preference (default
+  off). When on, the PDF's first and last pages render onto the existing
+  hardcover shell (preserving leather rim, spine, tooling, sheen, and aspect)
+  and are skipped in interior navigation; turning it off restores synthetic
+  metadata covers.
+- **Image copy and export**: **Edit > Copy Page Image** copies the rendered
+  page to the clipboard; **File > Export Page as PNG…** and the page context
+  menu write the rendered current/clicked page as a lossless PNG through a
+  native save dialog (page rotation applied; shell annotations are separate
+  overlays and are not flattened).
+- **Presentation mode**: `F5`, View menu, or Settings enters a clean fullscreen
+  stage with toolbar/search/comments/status/welcome chrome hidden and a bottom
+  control bar for previous/next, page label, Show/Hide annotations, Draw/Text
+  toggles, and Exit. Keyboard navigation keeps working; `Esc`/`F5` exits and
+  restores the prior fullscreen state.
 - **Page comments**: choose the Comment tool and click a page to attach a
   comment (or right-click > Add comment here). Comments are saved per document
   in `comments.txt`, shown as numbered pins on the page, and listed in the
@@ -93,11 +118,13 @@ feature in `pdfium-render = "=0.9.7"`.
 - Metadata title/author and page count; encrypted PDFs report a password error.
 - Single-page / two-page spread auto layout (breakpoint 906 logical px).
 - Hardcover book shell with synthetic front and back covers built from
-  document metadata (title, author, page count). Covers contain no PDF page:
-  spread mode runs `FrontCover -> 1-2 -> 3-4 -> ... -> BackCover` and single
-  mode runs `FrontCover -> 1 -> 2 -> ... -> N -> BackCover`, so the first and
-  last PDF pages are always real interior content. The back cover mirrors its
-  spine to the right.
+  document metadata (title, author, page count) by default. Covers contain no
+  PDF page: spread mode runs `FrontCover -> 1-2 -> 3-4 -> ... -> BackCover`
+  and single mode runs `FrontCover -> 1 -> 2 -> ... -> N -> BackCover`, so the
+  first and last PDF pages are always real interior content. With the optional
+  PDF cover-page mode on, the first and last PDF pages are rendered as the
+  front/back covers inside the same hardcover shell. The back cover mirrors
+  its spine to the right.
 - Center binding gutter, directional face shading, paper edges, and a slim
   hardcover frame around the resting page block.
 - Page-turn animation with cast shadows and an edge-on paper ribbon for paper
@@ -113,14 +140,19 @@ feature in `pdfium-render = "=0.9.7"`.
   sits on top; any corner/side hover swings the whole rigid board plane around
   its spine hinge (artwork foreshortens with the plane) and reveals the actual
   first or last interior page beneath.
-- Native menu bar: **File** (Open PDF, Home, Quit), **Edit** (Find in Document,
-  Find Next/Previous, Close Search), **View** (zoom, fullscreen, page-turn
-  sound, search), **Go** (first/previous/next/last page), and **Help**
-  (Keyboard Shortcuts, About Pustaka).
+- Native menu bar: **File** (Open PDF, Open Folder, Print…, Export Page as
+  PNG…, Home, Quit), **Edit** (Find in Document, Find Next/Previous, Cut,
+  Copy, Paste PDF Path, Copy Page Text, Copy Page Image, Draw on Page, Add
+  Text to Page, Clear Drawings & Text on This Page / Clear All Drawings &
+  Text, Comments Panel, Clear All Highlights), **View** (zoom, compact pane,
+  PDF covers, presentation mode, individual page rotation, fullscreen,
+  page-turn sound, search), **Go** (first/previous/next/last page), and
+  **Help** (Keyboard Shortcuts, About Pustaka).
 - Navigation: next, previous, go-to-page input, Home/End, Left/Right arrows,
   PageUp/PageDown, Space (next page when fit; hold-Space pans when zoomed),
   Up/Down arrows zoom in/out, `+`/`-`/`0` zoom/reset, `F`/`F11` fullscreen,
-  `M` sound toggle, `Esc` closes About/search/dock menu or exits fullscreen.
+  `F5` presentation mode, `M` sound toggle, `Esc` closes the text/comment
+  editor, About/search/dock menu, or exits presentation/fullscreen.
 - Document-wide text search (`Ctrl/Cmd+F`, toolbar **Find**, or **Edit >
   Find in Document**): search drawer with live query, match-case and whole-word
   toggles, match count summary, previous/next (`F3` / `Shift+F3`), clickable
@@ -161,12 +193,14 @@ feature in `pdfium-render = "=0.9.7"`.
 ## Layout
 
 - `ui/main.slint` — window, welcome page, grouped toolbar, search/comments
-  drawers, page context menu, comment editor, About dialog, book stage, status
-  bar.
+  drawers, page context menu, comment/text editor dialogs, floating ink bar,
+  presentation control bar, About/settings dialogs, book stage (including
+  drawing/text surfaces and overlays), status bar.
 - `src/app.rs` — welcome/tools/recents models, engine/session wiring, reading-
-  position and window-geometry persistence, search drawer, selection/copy/
-  highlight state, comments/context-menu state, explicit per-page rotation,
-  page cache, rendering to Slint images.
+  position/window-geometry/preferences persistence, search drawer,
+  selection/copy/highlight state, comments/context-menu state, Draw/Text
+  annotation state, image copy/export, presentation mode, PDF cover toggle,
+  explicit per-page rotation, page cache, rendering to Slint images.
 - `src/main.rs` — bootstrap, geometry restore, shared 16 ms timer, exit persist.
 
 ### Persistence files (app data directory)
@@ -175,7 +209,12 @@ feature in `pdfium-render = "=0.9.7"`.
 - `reading-positions.txt` — per-document last stable reading position.
 - `highlights.txt` — per-document text highlight ranges and colors.
 - `comments.txt` — per-document anchored page comments.
-- `preferences.txt` — page-turn sound enabled flag and window position/size.
+- `strokes.txt` — per-document freehand ink strokes (page, color, width,
+  normalized points).
+- `text-annotations.txt` — per-document free text boxes (page, position,
+  color, size, escaped multiline text).
+- `preferences.txt` — page-turn sound, compact tools pane, fast flips,
+  PDF cover-page mode, workspace folder, and window position/size.
 
 ## Next steps
 
@@ -185,4 +224,6 @@ feature in `pdfium-render = "=0.9.7"`.
 4. Implement the placeholder PDF tools (starting with Merge/Split/Compress/
    Import/Export/OCR); their template pages are already wired.
 5. Improve fit-width/fit-page zoom modes.
-6. Bundle libpdfium and package installers for Windows/macOS/Linux.
+6. Optionally flatten drawing/text/highlight overlays into exported page images
+   (currently export captures the rendered PDF page).
+7. Bundle libpdfium and package installers for Windows/macOS/Linux.

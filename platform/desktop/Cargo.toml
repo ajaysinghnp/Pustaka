@@ -8,7 +8,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
-arboard = { version = "3.7.0", default-features = false }
+arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 pustaka-contract = { workspace = true }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 rodio = { version = "=0.20.1", default-features = false, features = ["wav"] }

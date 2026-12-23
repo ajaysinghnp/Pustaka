@@ -51,6 +51,14 @@ impl AppPaths {
         self.data_dir.join("bookmarks.txt")
     }
 
+    pub fn strokes_path(&self) -> PathBuf {
+        self.data_dir.join("strokes.txt")
+    }
+
+    pub fn text_notes_path(&self) -> PathBuf {
+        self.data_dir.join("text-annotations.txt")
+    }
+
     /// Best-effort directory creation.
     pub fn ensure(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.data_dir)

@@ -24,3 +24,26 @@ impl TextClipboard for SystemClipboard {
             .map_err(|error| error.to_string())
     }
 }
+
+/// Write a page bitmap to the system clipboard as an image.
+pub trait ImageClipboard {
+    /// Write tightly packed RGBA8 pixels (`width * height * 4` bytes).
+    fn set_image_rgba(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<(), String>;
+}
+
+impl ImageClipboard for SystemClipboard {
+    fn set_image_rgba(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+        let expected = width as usize * height as usize * 4;
+        if width == 0 || height == 0 || rgba.len() != expected {
+            return Err("image dimensions do not match pixel buffer".to_string());
+        }
+        let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+        clipboard
+            .set_image(arboard::ImageData {
+                width: width as usize,
+                height: height as usize,
+                bytes: std::borrow::Cow::Borrowed(rgba),
+            })
+            .map_err(|error| error.to_string())
+    }
+}

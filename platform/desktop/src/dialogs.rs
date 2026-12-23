@@ -11,6 +11,12 @@ pub trait FileDialog {
     fn pick_folder(&self) -> Option<PathBuf> {
         None
     }
+
+    /// Ask the user where to save a PNG page image. Returns `None` when cancelled.
+    fn save_png(&self, default_name: &str) -> Option<PathBuf> {
+        let _ = default_name;
+        None
+    }
 }
 
 /// Native dialog implementation backed by `rfd`.
@@ -29,5 +35,21 @@ impl FileDialog for RfdFileDialog {
             .add_filter("PDF documents", &["pdf"])
             .set_title("Open PDF")
             .pick_file()
+    }
+
+    fn save_png(&self, default_name: &str) -> Option<PathBuf> {
+        let path = rfd::FileDialog::new()
+            .add_filter("PNG image", &["png"])
+            .set_title("Export Page as PNG")
+            .set_file_name(default_name)
+            .save_file()?;
+        if path
+            .extension()
+            .is_none_or(|ext| !ext.eq_ignore_ascii_case("png"))
+        {
+            Some(path.with_extension("png"))
+        } else {
+            Some(path)
+        }
     }
 }

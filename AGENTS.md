@@ -50,9 +50,10 @@ Do not build mobile/web app shells until Phase 1 desktop core contracts are stab
 
 ## Architecture guardrails
 
-- Core exposes a stable API (document lifecycle, page render data, navigation state, search, bookmarks, metadata).
-- Platform layers own OS concerns (file open dialogs, recent files, printing hooks, window chrome integration).
-- UI shells own layout/controls but not PDF parsing logic.
+- Core exposes a stable API (document lifecycle, page render data, navigation state including optional PDF cover-page pagination, search, bookmarks, metadata, shell annotation contract types).
+- Platform layers own OS concerns (file open dialogs, recent files, PNG export/clipboard, printing hooks, persistence stores, window chrome integration).
+- PDF files stay read-only: shell annotations (highlights, comments, freehand strokes, free text) are overlays persisted per document by platform stores, never written into the PDF.
+- UI shells own layout/controls, annotation authoring overlays, image copy/export, presentation mode, and hardcover chrome (including PDF page covers) but not PDF parsing logic.
 - Rendering backend may be platform-specific behind a common renderer interface.
 
 ## Style

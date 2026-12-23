@@ -34,6 +34,9 @@
   pages (including first and last) as interior content. Spread sequence
   `FrontCover -> 0-1 -> 2-3 -> ... -> BackCover`; single-page sequence
   `FrontCover -> 0 -> ... -> N-1 -> BackCover`.
+- [x] Optional PDF cover-page mode (default off; View menu/Settings persist
+  `cover-pages-from-pdf`): first and last PDF pages render inside the existing
+  hardcover board/spine/tooling and are skipped in interior navigation.
 - [x] Page-flip animation (forward/backward spine-axis paper turn with shading,
   cast shadows, and paper-edge treatment; cover/back-cover transitions rotate
   the full rigid cover plane around the spine hinge with foreshortening,
@@ -86,8 +89,12 @@
 - [x] Page comments tool with persistent per-document comments (`comments.txt`), numbered page pins, comments panel with jump/edit/delete, and multiline editor dialog.
 - [x] Explicit individual page rotation picker (left/right pages separately; status/menu/keyboard parity).
 - [x] Welcome template/placeholder pages for common PDF tools (Merge, Split, Compress, Import PDF, Export PDF/Convert, OCR/Scan, Organize Pages, Extract Text, Print, Protect, Sign & Fill, Redact, Watermark, Page Numbers).
-- [ ] Print (placeholder template page present).
+- [x] Print (in-app cross-OS preview dialog with page ranges + system spooler; placeholder template page still listed under Tools).
 - [x] Rotate view (per-page rotate left/right; document-wide view rotation remains a core action).
+- [x] Freehand drawing over the PDF page layer (Draw tool, ink colors/widths, rotation-aware overlays, per-document `strokes.txt` persistence, clear page/document).
+- [x] Free text annotations over the PDF page layer (Text tool, multiline editor with edit/delete, ink color/size, rotation-aware overlays, per-document `text-annotations.txt` persistence, clear page/document).
+- [x] Image copy/export: Edit > Copy Page Image to the OS clipboard and File/context Export Page as PNG via a native save dialog and dependency-free PNG encoder (rendered PDF page; overlays not flattened).
+- [x] Presentation mode (F5/View/Settings): fullscreen chrome-hidden stage, bottom prev/next + page label + show/hide annotations + Draw/Text + Exit bar, annotation visibility gating, Esc restore.
 - [ ] Dark/light theme.
 - [ ] Accessibility pass.
 

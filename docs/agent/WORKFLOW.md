@@ -29,7 +29,11 @@ This file tells coding agents how to work in Pustaka without turning the repo in
 
 5. **Verify**
    - Run targeted build/tests for the touched component.
-   - If manual OS verification is needed, note it.
+   - Before committing run `cargo fmt --all`, `cargo test --workspace`, and
+     `cargo clippy --workspace --all-targets` (or the smallest relevant subset
+     for a small change) and fix regressions.
+   - If manual OS verification is needed (e.g. native dialogs, clipboard,
+     presentation fullscreen), note it in commit/PR notes.
 
 6. **Update docs**
    - Update requirements/architecture/decisions when behavior or direction changes.
@@ -43,10 +47,13 @@ This file tells coding agents how to work in Pustaka without turning the repo in
 ## Definition of done (for a feature slice)
 
 - Code builds for the targeted platform/component.
-- Core contract/docs updated if changed.
+- Core contract/docs updated if changed (including `docs/CORE_CONTRACT.md`,
+  `docs/DECISIONS.md`, roadmap, READMEs, and agent files when behavior or
+  workflow changes).
 - No unrelated files modified.
-- Basic happy-path verified.
-- Known limitations documented.
+- Basic happy-path verified with tests/build/clippy.
+- Known limitations documented (e.g. annotations stored as shell overlays and
+  not flattened into PNG exports yet).
 
 ## Commit guidance
 

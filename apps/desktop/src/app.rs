@@ -8,15 +8,17 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use pustaka_contract::{
-    DocumentEngine, DocumentHandle, DocumentSource, HighlightColor, PageComment, PageIndex,
-    PageInfo, PageText, PustakaError, ReaderAction, ReaderState, RenderRequest, RenderedPage,
-    SearchMatch, SearchOptions, TextHighlight, TextRange, Viewport, A4_ASPECT,
+    DocumentEngine, DocumentHandle, DocumentSource, HighlightColor, InkColor, NormalizedPoint,
+    PageComment, PageIndex, PageInfo, PageStroke, PageText, PageTextAnnotation, PustakaError,
+    ReaderAction, ReaderState, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
+    TextHighlight, TextRange, Viewport, A4_ASPECT,
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{
-    print_pdf_file_with_options, AppPaths, BookmarkStore, CommentStore, FileDialog, HighlightStore,
-    PageTurnSound, Preferences, PrintOptions, ReadingPosition, ReadingPositions, RecentFiles,
-    RfdFileDialog, SystemClipboard, TextClipboard, WindowGeometry,
+    print_pdf_file_with_options, write_png_file, AppPaths, BookmarkStore, CommentStore, FileDialog,
+    HighlightStore, ImageClipboard, PageTurnSound, Preferences, PrintOptions, ReadingPosition,
+    ReadingPositions, RecentFiles, RfdFileDialog, StrokeStore, SystemClipboard, TextClipboard,
+    TextNoteStore, WindowGeometry,
 };
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 use slint::{
@@ -25,7 +27,7 @@ use slint::{
 
 use crate::{
     CommentItem, CommentPin, HighlightRect, MainWindow, OverlayRect, RecentDocument,
-    SavedHighlightRect, SearchResult, ToolItem,
+    SavedHighlightRect, SearchResult, StrokeItem, TextNoteItem, ToolItem,
 };
 
 /// Long edge (in pixels) used when rasterizing a page for the reader stage.
@@ -257,6 +259,8 @@ enum TextTool {
     Select,
     Highlight,
     Comment,
+    Draw,
+    Text,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,6 +283,18 @@ struct TextSelection {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum CommentEditorTarget {
+    New {
+        page_index: PageIndex,
+        x: f32,
+        y: f32,
+    },
+    Edit {
+        index: usize,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TextEditorTarget {
     New {
         page_index: PageIndex,
         x: f32,
@@ -316,7 +332,20 @@ pub struct AppState {
     highlight_store: HighlightStore,
     comment_store: CommentStore,
     bookmark_store: BookmarkStore,
+    stroke_store: StrokeStore,
+    text_note_store: TextNoteStore,
     bookmarks: Vec<PageIndex>,
+    strokes: Vec<PageStroke>,
+    text_notes: Vec<PageTextAnnotation>,
+    next_text_note_id: u64,
+    drawing: Option<PageStroke>,
+    ink_color: InkColor,
+    ink_width_index: i32,
+    text_editor: Option<TextEditorTarget>,
+    text_editor_can_delete: bool,
+    presentation_mode: bool,
+    presentation_annotations: bool,
+    presentation_prev_fullscreen: bool,
     workspace_dir: Option<PathBuf>,
     workspace_files: Vec<PathBuf>,
     /// Net queued page-flip steps requested while a flip animation runs.
@@ -469,6 +498,8 @@ impl AppState {
         let highlight_store = HighlightStore::load(&paths.highlights_path());
         let comment_store = CommentStore::load(&paths.comments_path());
         let bookmark_store = BookmarkStore::load(&paths.bookmarks_path());
+        let stroke_store = StrokeStore::load(&paths.strokes_path());
+        let text_note_store = TextNoteStore::load(&paths.text_notes_path());
         let workspace_dir = preferences
             .workspace_dir()
             .map(PathBuf::from)
@@ -493,7 +524,20 @@ impl AppState {
             highlight_store,
             comment_store,
             bookmark_store,
+            stroke_store,
+            text_note_store,
             bookmarks: Vec::new(),
+            strokes: Vec::new(),
+            text_notes: Vec::new(),
+            next_text_note_id: 1,
+            drawing: None,
+            ink_color: InkColor::Ink,
+            ink_width_index: 1,
+            text_editor: None,
+            text_editor_can_delete: false,
+            presentation_mode: false,
+            presentation_annotations: true,
+            presentation_prev_fullscreen: false,
             workspace_dir,
             workspace_files,
             pending_flip_steps: 0,
@@ -573,6 +617,26 @@ impl AppState {
         Ok(image)
     }
 
+    /// Render a page to a raw RGBA8 bitmap for image copy / export.
+    fn render_page_rgba(
+        &mut self,
+        page_index: PageIndex,
+        rotation: u16,
+    ) -> Result<(u32, u32, Vec<u8>), PustakaError> {
+        let rotation = rotation % 360;
+        let handle = self
+            .handle
+            .ok_or(PustakaError::DocumentNotFound(DocumentHandle(0)))?;
+        let page_info = self.engine.page_info(handle, page_index)?;
+        let (width, height) = render_dimensions(&page_info, rotation);
+        let request = RenderRequest {
+            rotation,
+            ..RenderRequest::new(page_index, width, height)
+        };
+        let rendered = self.engine.render_page(handle, &request)?;
+        Ok((rendered.width, rendered.height, rendered.pixels))
+    }
+
     fn render_visible_pages(
         &mut self,
         visible: &[PageIndex],
@@ -625,6 +689,16 @@ impl AppState {
         };
         let target_state = target.dispatch(action);
         if target_state.at_front_cover || target_state.at_back_cover {
+            if target_state.cover_pages_from_pdf {
+                let page = if target_state.at_front_cover {
+                    target_state.front_cover_page.unwrap_or(0)
+                } else {
+                    target_state
+                        .back_cover_page
+                        .unwrap_or_else(|| target_state.page_count.saturating_sub(1))
+                };
+                return (self.page_image(page, 0).unwrap_or_default(), false);
+            }
             return (Image::default(), true);
         }
         match self.render_state_pages(&target_state) {
@@ -932,8 +1006,119 @@ fn push_comments(ui: &MainWindow, state: &AppState) {
     ui.set_comments_open(state.comments_open);
 }
 
-/// Push persisted highlights, the active selection, comment pins, and
-/// tool-mode chrome.
+fn ink_kind(color: InkColor) -> i32 {
+    match color {
+        InkColor::Ink => 0,
+        InkColor::Red => 1,
+        InkColor::Blue => 2,
+        InkColor::Green => 3,
+    }
+}
+
+fn ink_color_from_kind(kind: i32) -> InkColor {
+    match kind {
+        1 => InkColor::Red,
+        2 => InkColor::Blue,
+        3 => InkColor::Green,
+        _ => InkColor::Ink,
+    }
+}
+
+fn stroke_width_for_index(index: i32) -> f32 {
+    match index {
+        0 => 0.0025,
+        2 => 0.009,
+        _ => 0.005,
+    }
+}
+
+fn text_size_for_index(index: i32) -> f32 {
+    match index {
+        0 => 0.022,
+        2 => 0.05,
+        _ => 0.034,
+    }
+}
+
+fn stroke_commands(points: &[(f32, f32)]) -> String {
+    let mut commands = String::new();
+    for (index, &(x, y)) in points.iter().enumerate() {
+        if index > 0 {
+            commands.push(' ');
+        }
+        let command = if index == 0 { 'M' } else { 'L' };
+        commands.push_str(&format!(
+            "{command} {:.2} {:.2}",
+            x.clamp(0.0, 1.0) * 1000.0,
+            y.clamp(0.0, 1.0) * 1000.0
+        ));
+    }
+    commands
+}
+
+fn strokes_for_page(state: &AppState, page: Option<PageIndex>, rotation: u16) -> Vec<StrokeItem> {
+    let Some(page) = page else {
+        return Vec::new();
+    };
+    let mut items = Vec::new();
+    let mut push_stroke = |stroke: &PageStroke, draft: bool| {
+        if stroke.page_index != page || stroke.points.is_empty() {
+            return;
+        }
+        let mut points: Vec<(f32, f32)> = stroke
+            .points
+            .iter()
+            .map(|point| rotate_point(rotation, point.x, point.y))
+            .collect();
+        if points.len() == 1 {
+            let (x, y) = points[0];
+            points.push(((x + 0.002).min(1.0), y));
+        }
+        items.push(StrokeItem {
+            commands: stroke_commands(&points).into(),
+            kind: ink_kind(stroke.color),
+            width: stroke.width,
+            draft,
+        });
+    };
+    for stroke in &state.strokes {
+        push_stroke(stroke, false);
+    }
+    if let Some(draft) = &state.drawing {
+        push_stroke(draft, true);
+    }
+    items
+}
+
+fn text_notes_for_page(
+    state: &AppState,
+    page: Option<PageIndex>,
+    rotation: u16,
+) -> Vec<TextNoteItem> {
+    let Some(page) = page else {
+        return Vec::new();
+    };
+    state
+        .text_notes
+        .iter()
+        .enumerate()
+        .filter(|(_, note)| note.page_index == page)
+        .map(|(index, note)| {
+            let (x, y) = rotate_point(rotation, note.x, note.y);
+            TextNoteItem {
+                index: i32::try_from(index).unwrap_or(i32::MAX),
+                x,
+                y,
+                text: note.text.clone().into(),
+                kind: ink_kind(note.color),
+                size: note.size,
+            }
+        })
+        .collect()
+}
+
+/// Push persisted highlights, the active selection, comment pins, strokes,
+/// text notes, and tool-mode chrome.
 fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
     let (visible, rotations) = match state.session.as_ref() {
         Some(session) => {
@@ -1015,14 +1200,41 @@ fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
         right,
         right_rotation,
     ))));
+    ui.set_left_strokes(ModelRc::new(VecModel::from(strokes_for_page(
+        state,
+        left,
+        left_rotation,
+    ))));
+    ui.set_right_strokes(ModelRc::new(VecModel::from(strokes_for_page(
+        state,
+        right,
+        right_rotation,
+    ))));
+    ui.set_left_text_notes(ModelRc::new(VecModel::from(text_notes_for_page(
+        state,
+        left,
+        left_rotation,
+    ))));
+    ui.set_right_text_notes(ModelRc::new(VecModel::from(text_notes_for_page(
+        state,
+        right,
+        right_rotation,
+    ))));
     ui.set_tool_mode(match state.tool_mode {
         TextTool::Read => 0,
         TextTool::Select => 1,
         TextTool::Highlight => 2,
         TextTool::Comment => 3,
+        TextTool::Draw => 4,
+        TextTool::Text => 5,
     });
+    ui.set_ink_color(ink_kind(state.ink_color));
+    ui.set_ink_width(state.ink_width_index);
+    ui.set_presentation_mode(state.presentation_mode);
+    ui.set_presentation_annotations(state.presentation_annotations);
     ui.set_highlight_color(highlight_kind(state.highlight_color));
     ui.set_has_any_highlights(!state.highlights.is_empty());
+    ui.set_has_any_annotations(!state.strokes.is_empty() || !state.text_notes.is_empty());
     ui.set_selection_active(
         state
             .selection
@@ -1051,6 +1263,28 @@ fn save_comments(state: &mut AppState) {
     let _ = state.paths.ensure();
     if let Err(error) = state.comment_store.save(&state.paths.comments_path()) {
         state.status = format!("Could not save comments: {error}");
+    }
+}
+
+fn save_strokes(state: &mut AppState) {
+    let Some(key) = state.document_key.clone() else {
+        return;
+    };
+    state.stroke_store.replace(&key, &state.strokes);
+    let _ = state.paths.ensure();
+    if let Err(error) = state.stroke_store.save(&state.paths.strokes_path()) {
+        state.status = format!("Could not save drawings: {error}");
+    }
+}
+
+fn save_text_notes(state: &mut AppState) {
+    let Some(key) = state.document_key.clone() else {
+        return;
+    };
+    state.text_note_store.replace(&key, &state.text_notes);
+    let _ = state.paths.ensure();
+    if let Err(error) = state.text_note_store.save(&state.paths.text_notes_path()) {
+        state.status = format!("Could not save text annotations: {error}");
     }
 }
 
@@ -1245,6 +1479,17 @@ fn push_context_menu(ui: &MainWindow, state: &AppState) {
             .any(|highlight| highlight.page_index == context.page_index),
     );
     ui.set_context_has_any_highlights(!state.highlights.is_empty());
+    ui.set_context_has_page_annotations(
+        state
+            .strokes
+            .iter()
+            .any(|stroke| stroke.page_index == context.page_index)
+            || state
+                .text_notes
+                .iter()
+                .any(|note| note.page_index == context.page_index),
+    );
+    ui.set_context_has_any_annotations(!state.strokes.is_empty() || !state.text_notes.is_empty());
     ui.set_has_any_highlights(!state.highlights.is_empty());
 }
 
@@ -1390,6 +1635,554 @@ fn clear_all_highlights(ui: &MainWindow, state: &mut AppState) {
     save_highlights(state);
     ui.set_status_text(state.status.clone().into());
     push_text_overlays(ui, state);
+}
+
+fn drawing_begin(ui: &MainWindow, state: &mut AppState, side: usize, x: f32, y: f32) {
+    if state.flip.is_some() || state.tool_mode != TextTool::Draw {
+        return;
+    }
+    let Some((page, rotation)) = visible_page_for_side(state, side) else {
+        return;
+    };
+    let (ux, uy) = unrotate_point(rotation, x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+    state.drawing = Some(PageStroke {
+        page_index: page,
+        color: state.ink_color,
+        width: stroke_width_for_index(state.ink_width_index),
+        points: vec![NormalizedPoint::new(ux, uy)],
+    });
+    push_text_overlays(ui, state);
+}
+
+fn drawing_update(ui: &MainWindow, state: &mut AppState, side: usize, x: f32, y: f32) {
+    let Some(page) = state.drawing.as_ref().map(|stroke| stroke.page_index) else {
+        return;
+    };
+    let Some((visible_page, rotation)) = visible_page_for_side(state, side) else {
+        return;
+    };
+    if visible_page != page {
+        return;
+    }
+    let (ux, uy) = unrotate_point(rotation, x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+    let point = NormalizedPoint::new(ux, uy);
+    if let Some(drawing) = state.drawing.as_mut() {
+        if drawing.points.len() >= 2_000 {
+            return;
+        }
+        if let Some(last) = drawing.points.last() {
+            let dx = last.x - point.x;
+            let dy = last.y - point.y;
+            if dx * dx + dy * dy < 0.0000015 {
+                return;
+            }
+        }
+        drawing.points.push(point);
+    }
+    push_text_overlays(ui, state);
+}
+
+fn drawing_end(ui: &MainWindow, state: &mut AppState) {
+    let Some(mut drawing) = state.drawing.take() else {
+        return;
+    };
+    if drawing.points.is_empty() {
+        push_text_overlays(ui, state);
+        return;
+    }
+    if drawing.points.len() == 1 {
+        let first = drawing.points[0];
+        drawing
+            .points
+            .push(NormalizedPoint::new((first.x + 0.002).min(1.0), first.y));
+    }
+    let page = drawing.page_index;
+    state.strokes.push(drawing);
+    save_strokes(state);
+    state.status = format!("Added a drawing stroke on page {}.", page + 1);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn set_ink_color(ui: &MainWindow, state: &mut AppState, kind: i32) {
+    state.ink_color = ink_color_from_kind(kind);
+    state.status = format!("Ink color: {}.", state.ink_color.as_key());
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn set_ink_width(ui: &MainWindow, state: &mut AppState, index: i32) {
+    state.ink_width_index = index.clamp(0, 2);
+    state.status = format!(
+        "Ink width: {}.",
+        match state.ink_width_index {
+            0 => "thin",
+            2 => "thick",
+            _ => "medium",
+        }
+    );
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn visible_page_indices(state: &AppState) -> Vec<PageIndex> {
+    state
+        .session
+        .as_ref()
+        .map(|session| {
+            let reader = session.state();
+            if reader.at_front_cover || reader.at_back_cover {
+                Vec::new()
+            } else {
+                reader.visible_pages
+            }
+        })
+        .unwrap_or_default()
+}
+
+fn clear_annotations_on_pages(
+    ui: &MainWindow,
+    state: &mut AppState,
+    pages: Option<&[PageIndex]>,
+    label: &str,
+) {
+    let before_strokes = state.strokes.len();
+    let before_notes = state.text_notes.len();
+    match pages {
+        Some(pages) => {
+            state
+                .strokes
+                .retain(|stroke| !pages.contains(&stroke.page_index));
+            state
+                .text_notes
+                .retain(|note| !pages.contains(&note.page_index));
+        }
+        None => {
+            state.strokes.clear();
+            state.text_notes.clear();
+            state.drawing = None;
+        }
+    }
+    let removed = before_strokes.saturating_sub(state.strokes.len())
+        + before_notes.saturating_sub(state.text_notes.len());
+    if removed == 0 {
+        state.status = format!("No drawings or text to clear on {label}.");
+    } else {
+        state.status = format!(
+            "Cleared {removed} annotation{} on {label}.",
+            if removed == 1 { "" } else { "s" }
+        );
+        save_strokes(state);
+        save_text_notes(state);
+    }
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn clear_page_annotations(ui: &MainWindow, state: &mut AppState) {
+    let pages = visible_page_indices(state);
+    if pages.is_empty() {
+        state.status = "Open the book to clear page annotations.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    }
+    clear_annotations_on_pages(ui, state, Some(&pages), "this page");
+}
+
+fn clear_all_annotations(ui: &MainWindow, state: &mut AppState) {
+    clear_annotations_on_pages(ui, state, None, "this document");
+}
+
+fn context_clear_page_annotations(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    let page = context.page_index;
+    clear_annotations_on_pages(ui, state, Some(&[page]), &format!("page {}", page + 1));
+}
+
+fn context_clear_all_annotations(ui: &MainWindow, state: &mut AppState) {
+    close_context_menu(ui, state);
+    clear_annotations_on_pages(ui, state, None, "this document");
+}
+
+fn delete_text_note_at(ui: &MainWindow, state: &mut AppState, index: usize) {
+    if index >= state.text_notes.len() {
+        return;
+    }
+    let removed = state.text_notes.remove(index);
+    state.text_editor = None;
+    state.text_editor_can_delete = false;
+    ui.set_text_editor_open(false);
+    state.status = format!(
+        "Deleted text annotation on page {}.",
+        removed.page_index + 1
+    );
+    save_text_notes(state);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn open_new_text_editor(
+    ui: &MainWindow,
+    state: &mut AppState,
+    page_index: PageIndex,
+    x: f32,
+    y: f32,
+) {
+    let x = x.clamp(0.0, 0.98);
+    let y = y.clamp(0.0, 0.98);
+    state.text_editor = Some(TextEditorTarget::New { page_index, x, y });
+    state.text_editor_can_delete = false;
+    ui.set_text_editor_title("Add text".into());
+    ui.set_text_editor_context(
+        format!(
+            "Page {} · at {:.0}%, {:.0}%",
+            page_index + 1,
+            x * 100.0,
+            y * 100.0
+        )
+        .into(),
+    );
+    ui.set_text_draft("".into());
+    ui.set_text_editor_error("".into());
+    ui.set_text_editor_can_delete(false);
+    ui.set_text_editor_open(true);
+    ui.set_text_editor_focus_tick(ui.get_text_editor_focus_tick().saturating_add(1));
+}
+
+fn open_existing_text_editor(ui: &MainWindow, state: &mut AppState, index: usize) {
+    let Some(note) = state.text_notes.get(index).cloned() else {
+        return;
+    };
+    state.text_editor = Some(TextEditorTarget::Edit { index });
+    state.text_editor_can_delete = true;
+    ui.set_text_editor_title("Edit text".into());
+    ui.set_text_editor_context(format!("Page {}", note.page_index + 1).into());
+    ui.set_text_draft(note.text.into());
+    ui.set_text_editor_error("".into());
+    ui.set_text_editor_can_delete(true);
+    ui.set_text_editor_open(true);
+    ui.set_text_editor_focus_tick(ui.get_text_editor_focus_tick().saturating_add(1));
+}
+
+fn cancel_text_editor(ui: &MainWindow, state: &mut AppState) {
+    state.text_editor = None;
+    state.text_editor_can_delete = false;
+    ui.set_text_editor_open(false);
+    ui.set_text_editor_can_delete(false);
+}
+
+fn save_text_editor(ui: &MainWindow, state: &mut AppState, text: &str) {
+    let Some(target) = state.text_editor else {
+        cancel_text_editor(ui, state);
+        return;
+    };
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        ui.set_text_editor_error("Write some text before saving.".into());
+        return;
+    }
+    match target {
+        TextEditorTarget::New { page_index, x, y } => {
+            let id = state.next_text_note_id;
+            state.next_text_note_id = state.next_text_note_id.saturating_add(1);
+            let color = state.ink_color;
+            let size = text_size_for_index(state.ink_width_index);
+            state.text_notes.push(PageTextAnnotation {
+                id,
+                page_index,
+                x,
+                y,
+                text: trimmed.to_string(),
+                color,
+                size,
+            });
+            state.status = format!("Added text annotation on page {}.", page_index + 1);
+        }
+        TextEditorTarget::Edit { index } => {
+            if let Some(note) = state.text_notes.get_mut(index) {
+                note.text = trimmed.to_string();
+                let page_index = note.page_index;
+                state.status = format!("Updated text annotation on page {}.", page_index + 1);
+            }
+        }
+    }
+    state.text_editor = None;
+    state.text_editor_can_delete = false;
+    ui.set_text_editor_open(false);
+    ui.set_text_editor_can_delete(false);
+    save_text_notes(state);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn delete_text_editor_target(ui: &MainWindow, state: &mut AppState) {
+    let Some(TextEditorTarget::Edit { index }) = state.text_editor else {
+        cancel_text_editor(ui, state);
+        return;
+    };
+    delete_text_note_at(ui, state, index);
+}
+
+fn place_text(ui: &MainWindow, state: &mut AppState, side: usize, x: f32, y: f32) {
+    if state.flip.is_some() {
+        return;
+    }
+    let side = if side == 1 { 1 } else { 0 };
+    let Some((page_index, rotation)) = visible_page_for_side(state, side) else {
+        return;
+    };
+    let (anchor_x, anchor_y) = unrotate_point(rotation, x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+    open_new_text_editor(ui, state, page_index, anchor_x, anchor_y);
+}
+
+fn context_add_text(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    open_new_text_editor(
+        ui,
+        state,
+        context.page_index,
+        context.anchor_x,
+        context.anchor_y,
+    );
+}
+
+fn page_for_image_action(state: &AppState, explicit: Option<PageIndex>) -> Option<PageIndex> {
+    if let Some(page) = explicit {
+        return Some(page);
+    }
+    let reader = state.session.as_ref()?.state();
+    if reader.page_count == 0 {
+        return None;
+    }
+    if reader.at_front_cover {
+        return Some(reader.front_cover_page.unwrap_or(0));
+    }
+    if reader.at_back_cover {
+        return Some(
+            reader
+                .back_cover_page
+                .unwrap_or_else(|| reader.page_count.saturating_sub(1)),
+        );
+    }
+    reader.visible_pages.first().copied()
+}
+
+fn copy_page_image(ui: &MainWindow, state: &mut AppState, explicit: Option<PageIndex>) {
+    let Some(page) = page_for_image_action(state, explicit) else {
+        state.status = "Open a PDF page before copying an image.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    };
+    let rotation = state.page_rotation(page);
+    match state.render_page_rgba(page, rotation) {
+        Ok((width, height, pixels)) => {
+            match state.clipboard.set_image_rgba(width, height, &pixels) {
+                Ok(()) => {
+                    state.status = format!(
+                        "Copied page {} as a {width}×{height} image to the clipboard.",
+                        page + 1
+                    )
+                }
+                Err(error) => state.status = format!("Could not copy page image: {error}"),
+            }
+        }
+        Err(error) => state.status = format!("Could not render page image: {error}"),
+    }
+    ui.set_status_text(state.status.clone().into());
+}
+
+fn prepare_page_image(
+    state: &mut AppState,
+    explicit: Option<PageIndex>,
+) -> Result<(PageIndex, String, u32, u32, Vec<u8>), String> {
+    let Some(page) = page_for_image_action(state, explicit) else {
+        return Err("Open a PDF page before exporting an image.".to_string());
+    };
+    let rotation = state.page_rotation(page);
+    let (width, height, pixels) = state
+        .render_page_rgba(page, rotation)
+        .map_err(|error| format!("Could not render page image: {error}"))?;
+    let base: String = state
+        .title
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == ' ' || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let base = base.trim().trim_matches('-');
+    let base = if base.is_empty() { "pustaka" } else { base };
+    let name = format!("{base}-page-{}.png", page + 1);
+    Ok((page, name, width, height, pixels))
+}
+
+fn begin_export_page_image(
+    ui: &MainWindow,
+    state: &Rc<RefCell<AppState>>,
+    explicit: Option<PageIndex>,
+    from_context: bool,
+) {
+    let context_page = if from_context {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        let Some(context) = state.context_menu else {
+            return;
+        };
+        let page = context.page_index;
+        close_context_menu(ui, &mut state);
+        Some(page)
+    } else {
+        explicit
+    };
+    let prepared = {
+        let Ok(mut state) = state.try_borrow_mut() else {
+            return;
+        };
+        prepare_page_image(&mut state, context_page)
+    };
+    let (page, default_name, width, height, pixels) = match prepared {
+        Ok(prepared) => prepared,
+        Err(message) => {
+            if let Ok(mut state) = state.try_borrow_mut() {
+                state.status = message;
+                ui.set_status_text(state.status.clone().into());
+            }
+            return;
+        }
+    };
+    let dialog = {
+        let Ok(state) = state.try_borrow() else {
+            return;
+        };
+        state.dialog
+    };
+    let Some(path) = dialog.save_png(&default_name) else {
+        return;
+    };
+    if let Ok(mut state) = state.try_borrow_mut() {
+        match write_png_file(&path, width, height, &pixels) {
+            Ok(()) => {
+                state.status = format!(
+                    "Exported page {} to {} ({width}×{height} PNG).",
+                    page + 1,
+                    path.display()
+                );
+            }
+            Err(error) => {
+                state.status = format!("Could not export page image: {error}");
+            }
+        }
+        ui.set_status_text(state.status.clone().into());
+    }
+}
+
+fn context_copy_page_image(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    let page = context.page_index;
+    close_context_menu(ui, state);
+    copy_page_image(ui, state, Some(page));
+}
+
+fn toggle_pdf_covers(ui: &MainWindow, state: &mut AppState) {
+    let enabled = !state.preferences.cover_pages_from_pdf();
+    state.preferences.set_cover_pages_from_pdf(enabled);
+    let _ = state.paths.ensure();
+    if let Err(error) = state.preferences.save(&state.paths.preferences_path()) {
+        state.status = format!("Could not save settings: {error}");
+        ui.set_status_text(state.status.clone().into());
+        return;
+    }
+    if let Some(session) = state.session.as_mut() {
+        session.dispatch(ReaderAction::SetPdfCoverPages(enabled));
+    }
+    state.status = if enabled {
+        "PDF first and last pages now render as the physical hardcovers."
+    } else {
+        "Synthetic metadata hardcovers restored."
+    }
+    .to_string();
+    refresh(ui, state);
+}
+
+fn set_presentation_mode(ui: &MainWindow, state: &mut AppState, enabled: bool) {
+    if enabled {
+        if state.session.is_none() {
+            state.status = "Open a PDF first, then start presentation mode.".to_string();
+            ui.set_status_text(state.status.clone().into());
+            return;
+        }
+        if state.presentation_mode {
+            return;
+        }
+        if state.search.open {
+            close_search(ui, state);
+        }
+        close_context_menu(ui, state);
+        state.comments_open = false;
+        ui.set_comments_open(false);
+        ui.set_settings_open(false);
+        ui.set_show_about(false);
+        ui.set_show_dock_menu(false);
+        ui.set_show_rotate_menu(false);
+        ui.set_print_open(false);
+        state.presentation_prev_fullscreen = ui.window().is_fullscreen();
+        state.presentation_mode = true;
+        state.presentation_annotations = true;
+        ui.set_presentation_mode(true);
+        ui.set_presentation_annotations(true);
+        if state.tool_mode != TextTool::Read {
+            set_tool(ui, state, 0);
+        }
+        ui.window().set_fullscreen(true);
+        ui.set_is_fullscreen(true);
+        state.last_fullscreen = true;
+        state.status =
+            "Presentation mode: arrows/Space turn pages; use the bar to annotate; Esc exits."
+                .to_string();
+    } else {
+        if !state.presentation_mode {
+            return;
+        }
+        state.presentation_mode = false;
+        ui.set_presentation_mode(false);
+        if !state.presentation_prev_fullscreen {
+            ui.window().set_fullscreen(false);
+            ui.set_is_fullscreen(false);
+            state.last_fullscreen = false;
+        }
+        state.presentation_prev_fullscreen = false;
+        state.status = "Exited presentation mode.".to_string();
+    }
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn toggle_presentation(ui: &MainWindow, state: &mut AppState) {
+    let enabled = !state.presentation_mode;
+    set_presentation_mode(ui, state, enabled);
+}
+
+fn toggle_presentation_annotations(ui: &MainWindow, state: &mut AppState) {
+    state.presentation_annotations = !state.presentation_annotations;
+    ui.set_presentation_annotations(state.presentation_annotations);
+    state.status = if state.presentation_annotations {
+        "Presentation annotations visible.".to_string()
+    } else {
+        "Presentation annotations hidden.".to_string()
+    };
+    ui.set_status_text(state.status.clone().into());
 }
 
 fn open_new_comment_editor(
@@ -1785,12 +2578,15 @@ fn set_tool(ui: &MainWindow, state: &mut AppState, tool_id: i32) {
         1 => TextTool::Select,
         2 => TextTool::Highlight,
         3 => TextTool::Comment,
+        4 => TextTool::Draw,
+        5 => TextTool::Text,
         _ => TextTool::Read,
     };
     if state.tool_mode != tool {
         state.tool_mode = tool;
         state.selection = None;
         state.selection_drag = None;
+        state.drawing = None;
         state.context_menu = None;
         ui.set_context_menu_open(false);
         state.status = match tool {
@@ -1801,6 +2597,12 @@ fn set_tool(ui: &MainWindow, state: &mut AppState, tool_id: i32) {
             }
             TextTool::Comment => {
                 "Comment tool: click a page to attach a comment; click a marker to edit it."
+            }
+            TextTool::Draw => {
+                "Draw tool: drag on a page to draw; choose ink color and width in the ink bar."
+            }
+            TextTool::Text => {
+                "Text tool: click a page to add a text box; click an existing text box to edit it."
             }
         }
         .to_string();
@@ -2109,11 +2911,17 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     ui.set_sound_volume(i32::from(state.preferences.sound_volume()));
     ui.set_tools_pane_compact(state.preferences.tools_pane_compact());
     ui.set_flip_fast(state.preferences.flip_fast());
+    ui.set_cover_pages_from_pdf(state.preferences.cover_pages_from_pdf());
+    ui.set_presentation_mode(state.presentation_mode);
+    ui.set_presentation_annotations(state.presentation_annotations);
     let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
         state.comments_open = false;
         state.comment_editor = None;
         ui.set_comments_open(false);
         ui.set_comment_editor_open(false);
+        ui.set_text_editor_open(false);
+        ui.set_front_cover_image(Image::default());
+        ui.set_back_cover_image(Image::default());
         ui.set_welcome(true);
         ui.set_doc_title("Pustaka".into());
         ui.set_doc_author("".into());
@@ -2168,6 +2976,20 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
         Err(error) => {
             state.status = format!("Render error: {error}");
         }
+    }
+
+    if reader.cover_pages_from_pdf && reader.page_count > 0 {
+        let front = reader.front_cover_page.unwrap_or(0);
+        let back = reader
+            .back_cover_page
+            .unwrap_or_else(|| reader.page_count.saturating_sub(1));
+        let front_image = state.page_image(front, 0).unwrap_or_default();
+        let back_image = state.page_image(back, 0).unwrap_or_default();
+        ui.set_front_cover_image(front_image);
+        ui.set_back_cover_image(back_image);
+    } else {
+        ui.set_front_cover_image(Image::default());
+        ui.set_back_cover_image(Image::default());
     }
 
     if let Some(handle) = state.handle {
@@ -2255,8 +3077,15 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     ui.set_back_closing(false);
 
     if reader.at_front_cover {
-        // Lifting the closed front cover previews the first real PDF page.
-        let peek = if reader.page_count > 0 {
+        // Lifting the closed front cover previews the first interior page.
+        let peek = if reader.cover_pages_from_pdf {
+            if reader.page_count > 2 {
+                let rotation = state.page_rotation(1);
+                state.page_image(1, rotation).unwrap_or_default()
+            } else {
+                Image::default()
+            }
+        } else if reader.page_count > 0 {
             let rotation = state.page_rotation(0);
             state.page_image(0, rotation).unwrap_or_default()
         } else {
@@ -2267,8 +3096,16 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
         ui.set_peek_next_cover(false);
         ui.set_peek_prev_cover(false);
     } else if reader.at_back_cover {
-        // Lifting the closed back cover previews the last real PDF page.
-        let peek = if reader.page_count > 0 {
+        // Lifting the closed back cover previews the last interior page.
+        let peek = if reader.cover_pages_from_pdf {
+            if reader.page_count > 2 {
+                let last_page = reader.page_count - 2;
+                let rotation = state.page_rotation(last_page);
+                state.page_image(last_page, rotation).unwrap_or_default()
+            } else {
+                Image::default()
+            }
+        } else if reader.page_count > 0 {
             let last_page = reader.page_count.saturating_sub(1);
             let rotation = state.page_rotation(last_page);
             state.page_image(last_page, rotation).unwrap_or_default()
@@ -2319,6 +3156,9 @@ fn open_source(
 ) {
     match state.engine.open(&source) {
         Ok(handle) => {
+            if state.presentation_mode {
+                set_presentation_mode(ui, state, false);
+            }
             // Persist where the previous document was left before swapping.
             save_reading_position(state);
             if let Some(old) = state.handle.take() {
@@ -2338,11 +3178,15 @@ fn open_source(
             state.comments_open = false;
             state.comment_editor = None;
             state.context_menu = None;
+            state.drawing = None;
+            state.text_editor = None;
+            state.text_editor_can_delete = false;
             ui.set_print_open(false);
             ui.set_tool_page_open(false);
             ui.set_active_tool_index(-1);
             ui.set_comments_open(false);
             ui.set_comment_editor_open(false);
+            ui.set_text_editor_open(false);
             ui.set_context_menu_open(false);
             state.document_key = document_key;
             state.highlights = state
@@ -2360,10 +3204,27 @@ fn open_source(
                 .as_ref()
                 .map(|key| state.bookmark_store.pages_for(key))
                 .unwrap_or_default();
+            state.strokes = state
+                .document_key
+                .as_ref()
+                .map(|key| state.stroke_store.get(key))
+                .unwrap_or_default();
+            state.text_notes = state
+                .document_key
+                .as_ref()
+                .map(|key| state.text_note_store.get(key))
+                .unwrap_or_default();
             state.next_comment_id = state
                 .comments
                 .iter()
                 .map(|comment| comment.id)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1);
+            state.next_text_note_id = state
+                .text_notes
+                .iter()
+                .map(|note| note.id)
                 .max()
                 .unwrap_or(0)
                 .saturating_add(1);
@@ -2372,6 +3233,9 @@ fn open_source(
             match state.engine.document_info(handle) {
                 Ok(info) => {
                     let mut session = ReaderSession::new(info.page_count, viewport_from(ui));
+                    session.dispatch(ReaderAction::SetPdfCoverPages(
+                        state.preferences.cover_pages_from_pdf(),
+                    ));
                     let restored = state
                         .document_key
                         .as_ref()
@@ -2485,6 +3349,12 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.highlights.clear();
     state.comments.clear();
     state.bookmarks.clear();
+    state.strokes.clear();
+    state.text_notes.clear();
+    state.next_text_note_id = 1;
+    state.drawing = None;
+    state.text_editor = None;
+    state.text_editor_can_delete = false;
     state.next_comment_id = 1;
     state.comment_editor = None;
     state.comments_open = false;
@@ -2494,6 +3364,16 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.tool_mode = TextTool::Read;
     state.auto_tool = false;
     state.page_hovered = false;
+    if state.presentation_mode {
+        state.presentation_mode = false;
+        ui.set_presentation_mode(false);
+        if !state.presentation_prev_fullscreen {
+            ui.window().set_fullscreen(false);
+            ui.set_is_fullscreen(false);
+            state.last_fullscreen = false;
+        }
+        state.presentation_prev_fullscreen = false;
+    }
     let reader = reader_tool_index();
     state.active_tool = Some(reader);
     ui.set_print_open(false);
@@ -2501,6 +3381,7 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     ui.set_active_tool_index(i32::try_from(reader).unwrap_or(0));
     ui.set_comments_open(false);
     ui.set_comment_editor_open(false);
+    ui.set_text_editor_open(false);
     ui.set_context_menu_open(false);
     state.title = "Pustaka".to_string();
     state.author = String::new();
@@ -3745,7 +4626,10 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
                 if let Ok(mut state) = state.try_borrow_mut() {
                     state.page_hovered = inside;
                     if inside {
-                        if state.tool_mode == TextTool::Read && !state.auto_tool {
+                        if state.tool_mode == TextTool::Read
+                            && !state.auto_tool
+                            && !state.presentation_mode
+                        {
                             state.auto_tool = true;
                             set_tool(&ui, &mut state, 1);
                         }
@@ -4169,6 +5053,282 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
                     close_tool_placeholder(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_toggle_pdf_covers({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    toggle_pdf_covers(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_copy_page_image({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    copy_page_image(&ui, &mut state, None);
+                }
+            }
+        }
+    });
+
+    ui.on_export_page_image({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                begin_export_page_image(&ui, &state, None, false);
+            }
+        }
+    });
+
+    ui.on_context_copy_page_image({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_copy_page_image(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_export_page_image({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                begin_export_page_image(&ui, &state, None, true);
+            }
+        }
+    });
+
+    ui.on_context_add_text({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_add_text(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_clear_page_annotations({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_clear_page_annotations(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_clear_all_annotations({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_clear_all_annotations(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_drawing_begin({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |side, x, y| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    drawing_begin(&ui, &mut state, usize::try_from(side).unwrap_or(0), x, y);
+                }
+            }
+        }
+    });
+
+    ui.on_drawing_update({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |side, x, y| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    drawing_update(&ui, &mut state, usize::try_from(side).unwrap_or(0), x, y);
+                }
+            }
+        }
+    });
+
+    ui.on_drawing_end({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    drawing_end(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_ink_color_changed({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |kind| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    set_ink_color(&ui, &mut state, kind);
+                }
+            }
+        }
+    });
+
+    ui.on_ink_width_changed({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    set_ink_width(&ui, &mut state, index);
+                }
+            }
+        }
+    });
+
+    ui.on_clear_page_annotations({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    clear_page_annotations(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_clear_all_annotations({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    clear_all_annotations(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_text_place({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |side, x, y| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    place_text(&ui, &mut state, usize::try_from(side).unwrap_or(0), x, y);
+                }
+            }
+        }
+    });
+
+    ui.on_text_note_edit({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(index) = usize::try_from(index) {
+                        open_existing_text_editor(&ui, &mut state, index);
+                    }
+                }
+            }
+        }
+    });
+
+    ui.on_text_note_delete({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(index) = usize::try_from(index) {
+                        delete_text_note_at(&ui, &mut state, index);
+                    }
+                }
+            }
+        }
+    });
+
+    ui.on_text_editor_save({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |text| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    save_text_editor(&ui, &mut state, text.as_str());
+                }
+            }
+        }
+    });
+
+    ui.on_text_editor_cancel({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    cancel_text_editor(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_text_editor_delete({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    delete_text_editor_target(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_toggle_presentation({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    toggle_presentation(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_toggle_presentation_annotations({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    toggle_presentation_annotations(&ui, &mut state);
                 }
             }
         }
