@@ -1,11 +1,11 @@
 //! Send a PDF file to the system printer.
 //!
-//! macOS shows the native print panel (PDFKit + `NSPrintOperation`).
-//! Windows uses PowerShell's print verb and Linux uses the CUPS `lp`
-//! spooler. Returns a user-facing status message.
+//! Uses the OS spooler command for the current platform (CUPS `lp` on
+//! macOS/Linux, PowerShell's print verb on Windows) so the job goes to the
+//! user's default printer with system defaults. Returns a user-facing
+//! status message on success.
 
 use std::path::Path;
-#[cfg(not(target_os = "macos"))]
 use std::process::Command;
 
 /// Print the PDF at `path` (whole document) via the system spooler.
@@ -19,40 +19,7 @@ pub fn print_pdf_file(path: &Path) -> Result<String, String> {
     print_pdf_file_inner(path)
 }
 
-#[cfg(target_os = "macos")]
-fn print_pdf_file_inner(path: &Path) -> Result<String, String> {
-    use objc2::{AnyThread, MainThreadMarker};
-    use objc2_app_kit::NSPrintInfo;
-    use objc2_foundation::{NSString, NSURL};
-    use objc2_pdf_kit::{PDFDocument, PDFPrintScalingMode};
-
-    let Some(mtm) = MainThreadMarker::new() else {
-        return Err("Printing must be started from the main thread.".to_string());
-    };
-    let path_string = NSString::from_str(&path.to_string_lossy());
-    let url = NSURL::fileURLWithPath(&path_string);
-    let document = unsafe { PDFDocument::initWithURL(PDFDocument::alloc(), &url) }
-        .ok_or_else(|| "Could not read the PDF file for printing.".to_string())?;
-    let print_info = NSPrintInfo::sharedPrintInfo();
-    let operation = unsafe {
-        document.printOperationForPrintInfo_scalingMode_autoRotate(
-            Some(&print_info),
-            PDFPrintScalingMode::PageScaleNone,
-            true,
-            mtm,
-        )
-    }
-    .ok_or_else(|| "Could not create the print operation.".to_string())?;
-    operation.setShowsPrintPanel(true);
-    operation.setShowsProgressPanel(true);
-    if operation.runOperation() {
-        Ok("Sent to the printer from the system print dialog.".to_string())
-    } else {
-        Ok("Print canceled.".to_string())
-    }
-}
-
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn print_pdf_file_inner(path: &Path) -> Result<String, String> {
     match Command::new("lp").arg(path).output() {
         Ok(output) if output.status.success() => Ok(

@@ -12,25 +12,3 @@ arboard = { version = "3.7.0", default-features = false }
 pustaka-contract = { workspace = true }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 rodio = { version = "=0.20.1", default-features = false, features = ["wav"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = [
-    "std",
-    "NSApplication",
-    "NSMenu",
-    "NSMenuItem",
-    "NSPrintInfo",
-    "NSPrintOperation",
-    "NSPrintPanel",
-] }
-objc2-foundation = { version = "0.3", default-features = false, features = [
-    "std",
-    "NSURL",
-    "NSString",
-] }
-objc2-pdf-kit = { version = "0.3", default-features = false, features = [
-    "std",
-    "PDFDocument",
-    "objc2-app-kit",
-] }

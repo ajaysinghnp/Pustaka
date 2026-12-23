@@ -36,19 +36,11 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
-    // The native application menu is rebuilt whenever menu state changes,
-    // so keep its About item pointed at the in-app About dialog.
-    let about_menu_timer = Timer::default();
-    about_menu_timer.start(TimerMode::Repeated, Duration::from_millis(750), || {
-        pustaka_platform_desktop::app_menu::ensure_about_menu_link();
-    });
-
     let result = ui.run();
     if let Ok(mut state) = state.try_borrow_mut() {
         app::persist_window_geometry(&ui, &mut state);
         app::persist_state(&mut state);
     }
-    drop(about_menu_timer);
     drop(timer);
     result
 }

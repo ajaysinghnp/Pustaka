@@ -17,7 +17,6 @@ slint = { version = "=1.18.1", default-features = false, features = [
     "renderer-femtovg",
     "renderer-software",
     "compat-1-2",
-    "unstable-winit-030",
 ] }
 
 [build-dependencies]
