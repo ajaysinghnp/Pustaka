@@ -23,7 +23,7 @@ pub use comments::CommentStore;
 pub use dialogs::{FileDialog, RfdFileDialog};
 pub use highlights::HighlightStore;
 pub use paths::AppPaths;
-pub use print::print_pdf_file;
+pub use print::{print_pdf_file, print_pdf_file_with_options, PrintOptions};
 pub use reading_positions::{ReadingPosition, ReadingPositions};
 pub use recent::RecentFiles;
 pub use settings::{Preferences, WindowGeometry};

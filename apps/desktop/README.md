@@ -65,7 +65,8 @@ feature in `pdfium-render = "=0.9.7"`.
   right-clicking a highlight (or using the Highlight tool) can recolor or
   remove it. Page-turn sound volume (default 70%) is adjustable in Settings
   (menu bar **Settings**, Ctrl/Cmd+,) and persisted in `preferences.txt`.
-  The toolbar also has a print button (Ctrl/Cmd+P, system spooler), a
+  The toolbar also has a print button (Ctrl/Cmd+P, in-app cross-OS print
+  preview dialog with page ranges, then system spooler), a
   bookmark button (Ctrl/Cmd+B) that places a physical ribbon bookmark on the
   current page (persisted per document), and the Edit menu gains
   Cut/Copy/Paste PDF Path/Copy Page Text. Rapid navigation queues page flips

@@ -499,3 +499,22 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - Printing sends the whole document; page-range printing is future work.
   - Queued flip steps clamp to ±8, so very long key holds still settle at boundaries.
+
+## D-027 — Hover-armed Select exception for selection popup and cross-OS print preview dialog
+
+- **Status:** accepted
+- **Date:** 2026-12-23
+- **Context:** Hovering the page block arms the Select tool and leaving disarms it, but moving from selected text to the floating Copy/Highlight bar crosses off the page and previously cleared the selection before the bar could be clicked. Print also relied on a platform-specific macOS PDFKit/objc2 panel, which added external crates solely for printing and did not provide previews on other platforms.
+- **Decision:**
+  - Leaving the page disarms the hover-armed Select tool only when there is no active selection. An active selection keeps the tool armed so the pointer can reach the floating selection bar; clearing or highlighting the selection while the pointer is off the page disarms the tool after the action.
+  - Print opens an in-app Slint dialog showing the current page rendered through the existing engine cache, prev/next preview stepping, and All pages / Current page / Custom range options. Confirming sends the document (or CUPS `page-ranges` range on macOS/Linux) through the existing OS spooler adapter; Windows accepts All pages only for now. No external print-only crates are added.
+  - Re-apply the non-print parts of the reverted commit: OS file-drop indication through winit events, tab-like tools with the reader as default, page navigation after fullscreen and the comment tool after bookmark, compact pane toggle sizing, and shared Workspace/Recent vertical space.
+- **Why:**
+  - The selection bar lives outside the page hit area, so disarming on leave made Copy/Highlight unreachable exactly when it was shown.
+  - A Slint preview dialog is identical across desktop OSes, reuses existing rendering, and keeps the platform layer to a small spooler adapter.
+- **Alternatives considered:**
+  - **Native NSPrintPanel via PDFKit + objc2 crates** — rejected; added external dependencies solely for printing and was macOS-only.
+  - **Require selection popup to be inside the page hit box** — rejected; pointer travel still crosses outside the page bounds.
+- **Consequences:**
+  - The hover-armed tool can stay armed while a selection is active and the pointer is elsewhere; it disarms on Clear/Highlight/Esc or when leaving the page without a selection.
+  - Printing on Windows does not yet support page ranges; macOS/Linux use CUPS `lp -o page-ranges=...`.

@@ -37,8 +37,9 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   markers, comment list, edit, delete, and jump-to-page (desktop implemented).
 - In-app page context menu for rotation, highlights, and comments (desktop
   implemented).
-- Print the open document (toolbar print icon, File > Print, Ctrl/Cmd+P) and
-  common PDF tools (welcome template/placeholder pages present,
+- Print the open document through the in-app cross-OS print dialog with page
+  preview and page-range selection (toolbar print icon, File > Print,
+  Ctrl/Cmd+P) and common PDF tools (welcome template/placeholder pages present,
   including split, merge, compress, export/convert, and import).
 - Rotate view (explicit individual per-page rotation picker implemented).
 - Dark/light UI theme.
@@ -137,12 +138,21 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   the Recent documents panel starts with a drag-and-drop box ("Drag & drop a
   PDF here · or click to browse") — dropping a PDF opens it, clicking opens
   the file selector. The native **Tools** menu lists every tool; choosing one
-  leaves the reader for the welcome page and shows its placeholder (or opens
-  the file dialog for Flipbook Reader).
-- Toolbar order: open, home, page navigation, select, highlight, search,
-  rotate, bookmark, zoom in/out + fit, print, fullscreen, comment tool,
-  sound, comments pane, dock position, about. Prev/Next stay enabled during
-  flip animations: rapid navigation queues flips that chain without gaps.
+  leaves the reader for the welcome page and shows its placeholder, while the
+  ready Flipbook Reader entry returns to the recent-documents page without
+  opening a file dialog. Tools behave like tabs: selecting the active tool
+  keeps it selected.
+- Toolbar order: open, home, select, highlight, search, rotate, bookmark,
+  comment tool, zoom in/out + fit, print, fullscreen, page navigation, sound,
+  comments pane, dock position, about. Prev/Next stay enabled during flip
+  animations: rapid navigation queues flips that chain without gaps.
+- Hover Select tool: hovering the page block arms Select in reading mode and
+  leaving disarms it, except while text is selected so the floating
+  Copy/Highlight bar stays reachable across the gap outside the page.
+- Print dialog: Print / Ctrl/Cmd+P opens an in-app cross-OS preview dialog
+  with prev/next page stepping and All pages / Current page / Custom range
+  options, then sends the job to the system default printer (CUPS lp with
+  page-ranges on macOS/Linux, Windows print verb for whole documents).
 - Physical bookmarks: the toolbar bookmark button (Ctrl/Cmd+B) or the page
   context menu toggles a ribbon bookmark on the current/clicked page,
   rendered as a notched ribbon hanging from the top edge and persisted per

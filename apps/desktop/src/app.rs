@@ -14,10 +14,11 @@ use pustaka_contract::{
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{
-    print_pdf_file, AppPaths, BookmarkStore, CommentStore, FileDialog, HighlightStore,
-    PageTurnSound, Preferences, ReadingPosition, ReadingPositions, RecentFiles, RfdFileDialog,
-    SystemClipboard, TextClipboard, WindowGeometry,
+    print_pdf_file_with_options, AppPaths, BookmarkStore, CommentStore, FileDialog, HighlightStore,
+    PageTurnSound, Preferences, PrintOptions, ReadingPosition, ReadingPositions, RecentFiles,
+    RfdFileDialog, SystemClipboard, TextClipboard, WindowGeometry,
 };
+use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
 };
@@ -346,6 +347,15 @@ pub struct AppState {
     selection: Option<TextSelection>,
     selection_drag: Option<SelectionDrag>,
     active_tool: Option<usize>,
+    /// True while the Select tool was armed automatically by hovering the page.
+    auto_tool: bool,
+    /// Whether the pointer is currently over the page block (including its
+    /// hit surfaces). The floating selection bar lies outside this block, so
+    /// an active selection keeps the auto-armed tool alive while the pointer
+    /// travels to the bar.
+    page_hovered: bool,
+    /// Page shown in the in-app print preview dialog.
+    print_preview_page: PageIndex,
 }
 
 #[derive(Default)]
@@ -510,6 +520,9 @@ impl AppState {
             selection: None,
             selection_drag: None,
             active_tool: None,
+            auto_tool: false,
+            page_hovered: false,
+            print_preview_page: 0,
         }
     }
 
@@ -1662,12 +1675,14 @@ fn selection_end(ui: &MainWindow, state: &mut AppState) {
     } else {
         state.selection = None;
     }
+    sync_auto_tool(ui, state);
     push_text_overlays(ui, state);
 }
 
 fn clear_selection(ui: &MainWindow, state: &mut AppState) {
     state.selection = None;
     state.selection_drag = None;
+    sync_auto_tool(ui, state);
     push_text_overlays(ui, state);
 }
 
@@ -1718,6 +1733,9 @@ fn highlight_selection(ui: &MainWindow, state: &mut AppState) {
     upsert_highlight(state, selection.page_index, selection.range, color);
     state.selection = None;
     state.selection_drag = None;
+    // Disarm before writing the action status so the applied highlight
+    // message is not replaced by the reading-mode status.
+    sync_auto_tool(ui, state);
     state.status = format!(
         "Applied {} highlight on page {} ({} characters).",
         color.as_key(),
@@ -1791,6 +1809,22 @@ fn set_tool(ui: &MainWindow, state: &mut AppState, tool_id: i32) {
     push_text_overlays(ui, state);
 }
 
+fn has_active_selection(state: &AppState) -> bool {
+    state
+        .selection
+        .is_some_and(|selection| !selection.range.is_empty())
+}
+
+/// If the Select tool was hover-armed and the pointer is off the page, disarm
+/// it once there is no active selection anymore. While a selection is alive
+/// the tool stays armed so the floating Copy/Highlight bar remains reachable.
+fn sync_auto_tool(ui: &MainWindow, state: &mut AppState) {
+    if state.auto_tool && !state.page_hovered && !has_active_selection(state) {
+        state.auto_tool = false;
+        set_tool(ui, state, 0);
+    }
+}
+
 fn set_highlight_color(ui: &MainWindow, state: &mut AppState, kind: i32) {
     let color = highlight_color_from_kind(kind);
     state.highlight_color = color;
@@ -1799,23 +1833,17 @@ fn set_highlight_color(ui: &MainWindow, state: &mut AppState, kind: i32) {
     push_text_overlays(ui, state);
 }
 
-/// Tools-menu activation: leaving the reader for the welcome page first
-/// (for placeholder tools), or opening the file dialog for the reader tool.
+/// Index of the ready Flipbook Reader entry (the welcome page's default).
+fn reader_tool_index() -> usize {
+    TOOL_CATALOG.iter().position(|tool| tool.ready).unwrap_or(0)
+}
+
+/// Tools-menu activation: leave an open document first, then select the tool.
 fn open_tool_from_menu(ui: &MainWindow, state: &mut AppState, index: i32) {
     let Ok(index) = usize::try_from(index) else {
         return;
     };
-    let Some(tool) = TOOL_CATALOG.get(index) else {
-        return;
-    };
-    if tool.ready {
-        if state.session.is_some() {
-            close_document(ui, state);
-            return;
-        }
-        if let Some(path) = state.dialog.pick_pdf() {
-            open_path(ui, state, path);
-        }
+    if TOOL_CATALOG.get(index).is_none() {
         return;
     }
     if state.session.is_some() {
@@ -1836,6 +1864,9 @@ fn set_sound_volume(ui: &MainWindow, state: &mut AppState, percent: f32) {
     }
 }
 
+/// Select a tool in the tools pane. Tools behave like tabs: selecting the
+/// already-selected tool keeps it selected instead of toggling it off. The
+/// ready reader tool shows the recent-documents page (the default).
 fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
     let Ok(index) = usize::try_from(index) else {
         return;
@@ -1843,17 +1874,12 @@ fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
     let Some(tool) = TOOL_CATALOG.get(index) else {
         return;
     };
-    if tool.ready {
-        return;
-    }
-    // Choosing the already-selected tool again returns the container to
-    // the recent-documents list (there is no separate Back navigation).
-    if state.active_tool == Some(index) && ui.get_tool_page_open() {
-        close_tool_placeholder(ui, state);
-        return;
-    }
     state.active_tool = Some(index);
     ui.set_active_tool_index(i32::try_from(index).unwrap_or(-1));
+    if tool.ready {
+        ui.set_tool_page_open(false);
+        return;
+    }
     let features: Vec<SharedString> = tool
         .features
         .iter()
@@ -1866,10 +1892,12 @@ fn open_tool_placeholder(ui: &MainWindow, state: &mut AppState, index: i32) {
     ui.set_tool_page_features(ModelRc::new(VecModel::from(features)));
 }
 
+/// Return to the reader's default page and select its tool entry.
 fn close_tool_placeholder(ui: &MainWindow, state: &mut AppState) {
-    state.active_tool = None;
+    let reader = reader_tool_index();
+    state.active_tool = Some(reader);
     ui.set_tool_page_open(false);
-    ui.set_active_tool_index(-1);
+    ui.set_active_tool_index(i32::try_from(reader).unwrap_or(0));
 }
 
 fn push_tools(ui: &MainWindow) {
@@ -2304,10 +2332,13 @@ fn open_source(
             state.selection = None;
             state.selection_drag = None;
             state.tool_mode = TextTool::Read;
+            state.auto_tool = false;
+            state.page_hovered = false;
             state.active_tool = None;
             state.comments_open = false;
             state.comment_editor = None;
             state.context_menu = None;
+            ui.set_print_open(false);
             ui.set_tool_page_open(false);
             ui.set_active_tool_index(-1);
             ui.set_comments_open(false);
@@ -2461,9 +2492,13 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.selection = None;
     state.selection_drag = None;
     state.tool_mode = TextTool::Read;
-    state.active_tool = None;
+    state.auto_tool = false;
+    state.page_hovered = false;
+    let reader = reader_tool_index();
+    state.active_tool = Some(reader);
+    ui.set_print_open(false);
     ui.set_tool_page_open(false);
-    ui.set_active_tool_index(-1);
+    ui.set_active_tool_index(i32::try_from(reader).unwrap_or(0));
     ui.set_comments_open(false);
     ui.set_comment_editor_open(false);
     ui.set_context_menu_open(false);
@@ -2834,6 +2869,7 @@ fn cut_selection(ui: &MainWindow, state: &mut AppState) {
     {
         state.selection = None;
         state.selection_drag = None;
+        sync_auto_tool(ui, state);
         state.status = format!(
             "Cut {} characters (copied; PDF content unchanged).",
             selection.range.len()
@@ -2863,33 +2899,137 @@ fn paste_pdf_path(ui: &MainWindow, state: &mut AppState) {
     }
 }
 
-fn print_current_document(ui: &MainWindow, state: &mut AppState) {
-    if state.session.is_none() {
+fn render_print_preview(ui: &MainWindow, state: &mut AppState, page: PageIndex, count: u32) {
+    state.print_preview_page = page;
+    let rotation = state.page_rotation(page);
+    if let Ok(image) = state.page_image(page, rotation) {
+        ui.set_print_preview(image);
+    }
+    ui.set_print_preview_page(i32::try_from(page + 1).unwrap_or(i32::MAX));
+    ui.set_print_preview_label(format!("Page {} of {count}", page + 1).into());
+}
+
+fn open_print_dialog(ui: &MainWindow, state: &mut AppState) {
+    let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
         state.status = "Open a PDF first, then print.".to_string();
         ui.set_status_text(state.status.clone().into());
         return;
+    };
+    let count = reader.page_count;
+    if count == 0 {
+        state.status = "This document has no printable pages.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
     }
-    let path = match state.document_key.clone() {
-        Some(key) if key.is_file() => key,
+    let current = reader.current_page.min(count - 1);
+    ui.set_print_page_count(i32::try_from(count).unwrap_or(i32::MAX));
+    ui.set_print_current_page(i32::try_from(current + 1).unwrap_or(i32::MAX));
+    ui.set_print_range_mode(0);
+    ui.set_print_range_from("1".into());
+    ui.set_print_range_to(count.to_string().into());
+    ui.set_print_error("".into());
+    render_print_preview(ui, state, current, count);
+    ui.set_print_open(true);
+}
+
+fn step_print_preview(ui: &MainWindow, state: &mut AppState, delta: i32) {
+    if !ui.get_print_open() {
+        return;
+    }
+    let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
+        return;
+    };
+    let count = reader.page_count;
+    if count == 0 {
+        return;
+    }
+    let last = count - 1;
+    let current = state.print_preview_page.min(last);
+    let next = if delta < 0 {
+        current.saturating_sub(1)
+    } else {
+        (current + 1).min(last)
+    };
+    if next != state.print_preview_page {
+        render_print_preview(ui, state, next, count);
+    }
+}
+
+fn close_print_dialog(ui: &MainWindow, _state: &mut AppState) {
+    ui.set_print_open(false);
+    ui.set_print_error("".into());
+}
+
+fn prepare_print_path(state: &AppState) -> Result<PathBuf, String> {
+    match state.document_key.clone() {
+        Some(key) if key.is_file() => Ok(key),
         _ => {
             // Built-in sample (or otherwise path-less): print the embedded
             // demo bytes via a temp file.
             let temp = std::env::temp_dir().join("pustaka-demo-print.pdf");
-            match fs::write(&temp, DEMO_PDF) {
-                Ok(()) => temp,
-                Err(error) => {
-                    state.status = format!("Could not prepare print file: {error}");
-                    ui.set_status_text(state.status.clone().into());
-                    return;
-                }
+            fs::write(&temp, DEMO_PDF)
+                .map(|()| temp)
+                .map_err(|error| format!("Could not prepare print file: {error}"))
+        }
+    }
+}
+
+fn confirm_print(ui: &MainWindow, state: &mut AppState) {
+    let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
+        ui.set_print_error("Open a PDF first, then print.".into());
+        return;
+    };
+    let count = reader.page_count;
+    if count == 0 {
+        ui.set_print_error("This document has no printable pages.".into());
+        return;
+    }
+    let page_range = match ui.get_print_range_mode() {
+        0 => None,
+        1 => {
+            let page = (reader.current_page + 1).clamp(1, count);
+            Some((page, page))
+        }
+        2 => {
+            let from_text = ui.get_print_range_from().to_string();
+            let to_text = ui.get_print_range_to().to_string();
+            let (Ok(first), Ok(last)) = (
+                from_text.trim().parse::<u32>(),
+                to_text.trim().parse::<u32>(),
+            ) else {
+                ui.set_print_error("Enter page numbers for the custom range.".into());
+                return;
+            };
+            if first == 0 || last < first || last > count {
+                ui.set_print_error(format!("Enter a range between 1 and {count}.").into());
+                return;
             }
+            Some((first, last))
+        }
+        _ => None,
+    };
+    let path = match prepare_print_path(state) {
+        Ok(path) => path,
+        Err(error) => {
+            ui.set_print_error(error.clone().into());
+            state.status = error;
+            ui.set_status_text(state.status.clone().into());
+            return;
         }
     };
-    match print_pdf_file(&path) {
-        Ok(message) => state.status = message,
-        Err(error) => state.status = error,
+    match print_pdf_file_with_options(&path, PrintOptions { page_range }) {
+        Ok(message) => {
+            state.status = message;
+            ui.set_status_text(state.status.clone().into());
+            ui.set_print_open(false);
+            ui.set_print_error("".into());
+        }
+        Err(error) => {
+            ui.set_print_error(error.clone().into());
+            state.status = error;
+            ui.set_status_text(state.status.clone().into());
+        }
     }
-    ui.set_status_text(state.status.clone().into());
 }
 
 fn toggle_tools_pane(ui: &MainWindow, state: &mut AppState) {
@@ -3064,6 +3204,54 @@ fn rotate_page(ui: &MainWindow, state: &mut AppState, side: usize, clockwise: bo
 pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
     let weak = ui.as_weak();
     push_tools(ui);
+    // The reader is the default welcome page, so its tool tile starts selected.
+    let reader = reader_tool_index();
+    ui.set_active_tool_index(i32::try_from(reader).unwrap_or(0));
+    if let Ok(mut state) = state.try_borrow_mut() {
+        state.active_tool = Some(reader);
+    }
+
+    // Slint's DropArea only handles drags started inside the window, so
+    // listen to winit's OS file-drop events for files dragged in from the
+    // desktop/file manager.
+    {
+        let drop_state = state.clone();
+        let drop_weak = weak.clone();
+        ui.window()
+            .on_winit_window_event(move |_, event| match event {
+                winit::event::WindowEvent::HoveredFile(_) => {
+                    if let Some(ui) = drop_weak.upgrade() {
+                        ui.set_drag_hover(true);
+                    }
+                    EventResult::Propagate
+                }
+                winit::event::WindowEvent::HoveredFileCancelled => {
+                    if let Some(ui) = drop_weak.upgrade() {
+                        ui.set_drag_hover(false);
+                    }
+                    EventResult::Propagate
+                }
+                winit::event::WindowEvent::DroppedFile(path) => {
+                    if let Some(ui) = drop_weak.upgrade() {
+                        ui.set_drag_hover(false);
+                        if let Ok(mut state) = drop_state.try_borrow_mut() {
+                            if path
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                            {
+                                open_path(&ui, &mut state, path.clone());
+                            } else {
+                                state.status =
+                                    "Only PDF files can be opened by dropping.".to_string();
+                                ui.set_status_text(state.status.clone().into());
+                            }
+                        }
+                    }
+                    EventResult::PreventDefault
+                }
+                _ => EventResult::Propagate,
+            });
+    }
 
     ui.on_open_clicked({
         let state = state.clone();
@@ -3282,7 +3470,43 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move || {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
-                    print_current_document(&ui, &mut state);
+                    open_print_dialog(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_print_preview_step({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |delta| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    step_print_preview(&ui, &mut state, delta);
+                }
+            }
+        }
+    });
+
+    ui.on_print_confirm({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    confirm_print(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_print_dialog_close({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    close_print_dialog(&ui, &mut state);
                 }
             }
         }
@@ -3503,7 +3727,36 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move |tool| {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
+                    // An explicit choice ends any hover-driven selection.
+                    state.auto_tool = false;
                     set_tool(&ui, &mut state, tool);
+                }
+            }
+        }
+    });
+
+    // While no tool is armed, hovering the page block arms the Select tool,
+    // and leaving it disarms it again. Explicitly chosen tools are untouched.
+    ui.on_page_hover_changed({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |inside| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    state.page_hovered = inside;
+                    if inside {
+                        if state.tool_mode == TextTool::Read && !state.auto_tool {
+                            state.auto_tool = true;
+                            set_tool(&ui, &mut state, 1);
+                        }
+                    } else if state.auto_tool && !has_active_selection(&state) {
+                        // Leaving the page disarms the hover-armed Select
+                        // tool, except while a selection is alive: the
+                        // pointer needs to cross off the page to reach the
+                        // floating Copy/Highlight bar.
+                        state.auto_tool = false;
+                        set_tool(&ui, &mut state, 0);
+                    }
                 }
             }
         }
