@@ -109,7 +109,8 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   and selections rotate with their page. An odd final spread page leaves a
   paper-white blank half matching PDF paper rather than a dark background.
 - Text selection/copy and highlighting: the toolbar Select tool switches page
-  drags to text selection (blue overlay) with a floating action bar for Copy,
+  drags to text selection (blue marker-like overlay) with a floating action
+  bar for Copy,
   Highlight, Clear, and yellow/green/pink color swatches (`Ctrl/Cmd+C` copies,
   `Esc` clears). Highlight color is chosen up front via the Highlight toolbar
   button's dropdown (chevron / right-click; no always-visible toolbar
@@ -119,25 +120,29 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   Right-clicking the Highlight toolbar icon (or its corner chevron) opens a
   small color picker menu (yellow/green/pink, check mark on the active
   color) anchored to the icon.
-  Highlights persist per document and follow page rotation.
+  Highlights persist per document and follow page rotation, and are drawn as
+  borderless semi-transparent marker fills rather than outlined boxes.
 - In-app page context menu: right-clicking a page opens a native-style menu
   at the click for that page/target (flat translucent card, plain text rows
   with accent-blue hover, separators) with actions to rotate the clicked page
   left/right, set or recolor highlight color, remove the clicked highlight,
   clear highlights on that page, clear all document highlights, and
   add/edit/delete a comment at that point.
-- Hover tooltips: every toolbar icon, tool tile, highlight swatch, and comment
-  pin shows a tooltip on hover (tool tiles show the tool description, comment
-  pins show a preview of the comment text).
+- Hover tooltips: every toolbar icon, tool tile, highlight swatch, pane
+  toggle, and comment pin shows a tooltip on hover (tool tiles show the tool
+  description, comment pins show a preview of the comment text). Tooltips sit
+  after their interactive touch surface so hover routing reaches them.
 - Page comments: the Comment tool attaches comments at a clicked page location
   (or right-click > Add comment here), shown as numbered pins. Clicking a pin
   opens a multiline editor; the comments panel lists all comments for the
   document with Go/Edit/Delete actions. Comments persist per document in
   `comments.txt` and follow page rotation.
 - Welcome page: the header has an icon-only About button (tooltip on hover);
-  the Recent documents panel starts with a drag-and-drop box ("Drag & drop a
-  PDF here · or click to browse") — dropping a PDF opens it, clicking opens
-  the file selector. The native **Tools** menu lists every tool; choosing one
+  the Recent documents panel starts with a rounded dashed drag-and-drop box
+  ("Drag & drop a PDF here · or click to browse") that brightens and thickens
+  its dashes while a file hovers — dropping a PDF opens it, clicking opens the
+  file selector. The compact tools pane uses 40×40 icon tiles and a matching
+  40×40 pane toggle. The native **Tools** menu lists every tool; choosing one
   leaves the reader for the welcome page and shows its placeholder, while the
   ready Flipbook Reader entry returns to the recent-documents page without
   opening a file dialog. Tools behave like tabs: selecting the active tool
@@ -148,7 +153,10 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   animations: rapid navigation queues flips that chain without gaps.
 - Hover Select tool: hovering the page block arms Select in reading mode and
   leaving disarms it, except while text is selected so the floating
-  Copy/Highlight bar stays reachable across the gap outside the page.
+  Copy/Highlight bar stays reachable across the gap outside the page. The
+  corner/edge flip trigger zones stay above the selection surface, so they
+  keep their hover fold/lift preview and click-to-flip behavior while Select
+  or Highlight is armed.
 - Print dialog: Print / Ctrl/Cmd+P opens an in-app cross-OS preview dialog
   with prev/next page stepping and All pages / Current page / Custom range
   options, then sends the job to the system default printer (CUPS lp with

@@ -63,6 +63,108 @@ export struct ToolItem {
 // Reusable chrome
 // ---------------------------------------------------------------------------
 
+// Rounded dashed outline used by the welcome drop box. Slint rectangles only
+// have solid borders, so this draws four corner arcs plus short dashes along
+// the straight edges; the drop box supplies the rounded background.
+component DashedBorder inherits Rectangle {
+    in property <color> line-color: #45546a;
+    in property <length> line-width: 1.5px;
+    background: transparent;
+
+    Path {
+        x: 1px;
+        y: 1px;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 11;
+        viewbox-height: 11;
+        commands: "M 0 11 A 11 11 0 0 1 11 0";
+        fill: transparent;
+        stroke: root.line-color;
+        stroke-width: root.line-width;
+        anti-alias: true;
+    }
+    Path {
+        x: parent.width - 12px;
+        y: 1px;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 11;
+        viewbox-height: 11;
+        commands: "M 0 0 A 11 11 0 0 1 11 11";
+        fill: transparent;
+        stroke: root.line-color;
+        stroke-width: root.line-width;
+        anti-alias: true;
+    }
+    Path {
+        x: parent.width - 12px;
+        y: parent.height - 12px;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 11;
+        viewbox-height: 11;
+        commands: "M 11 0 A 11 11 0 0 1 0 11";
+        fill: transparent;
+        stroke: root.line-color;
+        stroke-width: root.line-width;
+        anti-alias: true;
+    }
+    Path {
+        x: 1px;
+        y: parent.height - 12px;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 11;
+        viewbox-height: 11;
+        commands: "M 0 0 A 11 11 0 0 0 11 11";
+        fill: transparent;
+        stroke: root.line-color;
+        stroke-width: root.line-width;
+        anti-alias: true;
+    }
+
+    // Top and bottom edge dashes (8px dash, 6px gap, 14px rhythm).
+    for i in 180 : Rectangle {
+        x: 16px + i * 14px;
+        y: 1px;
+        width: 8px;
+        height: root.line-width;
+        border-radius: root.line-width / 2;
+        background: root.line-color;
+        visible: self.x + self.width <= parent.width - 16px;
+    }
+    for i in 180 : Rectangle {
+        x: 16px + i * 14px;
+        y: parent.height - 1px - root.line-width;
+        width: 8px;
+        height: root.line-width;
+        border-radius: root.line-width / 2;
+        background: root.line-color;
+        visible: self.x + self.width <= parent.width - 16px;
+    }
+
+    // Left and right edge dashes (the drop box is a fixed 66px tall).
+    for i in 3 : Rectangle {
+        x: 1px;
+        y: 16px + i * 14px;
+        width: root.line-width;
+        height: 8px;
+        border-radius: root.line-width / 2;
+        background: root.line-color;
+        visible: self.y + self.height <= parent.height - 13px;
+    }
+    for i in 3 : Rectangle {
+        x: parent.width - 1px - root.line-width;
+        y: 16px + i * 14px;
+        width: root.line-width;
+        height: 8px;
+        border-radius: root.line-width / 2;
+        background: root.line-color;
+        visible: self.y + self.height <= parent.height - 13px;
+    }
+}
+
 component ToolButton inherits Rectangle {
     in property <string> text: "";
     in property <bool> primary: false;
@@ -162,10 +264,6 @@ component IconButton inherits Rectangle {
         anti-alias: true;
     }
 
-    Tooltip {
-        text: @markdown("\{root.tip}");
-    }
-
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
@@ -206,6 +304,10 @@ component IconButton inherits Rectangle {
             mouse-cursor: pointer;
             clicked => { root.chevron-clicked(); }
         }
+    }
+
+    Tooltip {
+        text: @markdown("\{root.tip}");
     }
 
     @children
@@ -1219,13 +1321,13 @@ component HighlightSwatch inherits Rectangle {
     border-width: root.selected ? 2px : 1px;
     border-color: root.selected ? #ffffff : root.outline;
 
-    if root.show-tip : Tooltip {
-        text: @markdown("\{root.tip}");
-    }
-
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+
+    if root.show-tip : Tooltip {
+        text: @markdown("\{root.tip}");
     }
 }
 
@@ -1491,10 +1593,6 @@ component ToolTile inherits Rectangle {
         : (touch.has-hover ? #435066 : #313a47);
     clip: true;
 
-    Tooltip {
-        text: @markdown("**\{root.title}**\n\n\{root.description}");
-    }
-
     VerticalLayout {
         padding-left: 6px;
         padding-right: 6px;
@@ -1548,6 +1646,10 @@ component ToolTile inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+
+    Tooltip {
+        text: @markdown("**\{root.title}**\n\n\{root.description}");
     }
 }
 
@@ -3270,9 +3372,7 @@ export component MainWindow inherits Window {
                                     width: max(2px, page.unit-width * h.w);
                                     height: max(2px, page.height * h.h);
                                     border-radius: 2px;
-                                    background: h.active ? #ffd24f88 : #ffe07a42;
-                                    border-width: h.active ? 1.5px : 1px;
-                                    border-color: h.active ? #ffd24f : #ffe07ab8;
+                                    background: h.active ? #ffd24fa0 : #ffe07a4d;
                                 }
 
                                 if root.open-spread : Rectangle {
@@ -3284,9 +3384,7 @@ export component MainWindow inherits Window {
                                         width: max(2px, page.right-width * h.w);
                                         height: max(2px, page.height * h.h);
                                         border-radius: 2px;
-                                        background: h.active ? #ffd24f88 : #ffe07a42;
-                                        border-width: h.active ? 1.5px : 1px;
-                                        border-color: h.active ? #ffd24f : #ffe07ab8;
+                                        background: h.active ? #ffd24fa0 : #ffe07a4d;
                                     }
                                 }
                             }
@@ -3307,9 +3405,9 @@ export component MainWindow inherits Window {
                                     width: max(2px, page.unit-width * h.w);
                                     height: max(2px, page.height * h.h);
                                     border-radius: 2px;
-                                    background: h.kind == 0 ? #ffe05288 : (h.kind == 1 ? #72df907f : #ff95c680);
-                                    border-width: 1px;
-                                    border-color: h.kind == 0 ? #f5c542 : (h.kind == 1 ? #4fb96c : #e979ac);
+                                    // Marker-style fill: no outline so saved
+                                    // highlights read as ink on the page, not boxes.
+                                    background: h.kind == 0 ? #ffe052a6 : (h.kind == 1 ? #72df9099 : #ff95c699);
                                 }
 
                                 for h[i] in root.left-selection : Rectangle {
@@ -3318,9 +3416,7 @@ export component MainWindow inherits Window {
                                     width: max(2px, page.unit-width * h.w);
                                     height: max(2px, page.height * h.h);
                                     border-radius: 2px;
-                                    background: #66b3ff66;
-                                    border-width: 1px;
-                                    border-color: #8cc8ffcc;
+                                    background: #66b3ff7a;
                                 }
 
                                 if root.open-spread && root.has-right-page : Rectangle {
@@ -3332,9 +3428,7 @@ export component MainWindow inherits Window {
                                         width: max(2px, page.right-width * h.w);
                                         height: max(2px, page.height * h.h);
                                         border-radius: 2px;
-                                        background: h.kind == 0 ? #ffe05288 : (h.kind == 1 ? #72df907f : #ff95c680);
-                                        border-width: 1px;
-                                        border-color: h.kind == 0 ? #f5c542 : (h.kind == 1 ? #4fb96c : #e979ac);
+                                        background: h.kind == 0 ? #ffe052a6 : (h.kind == 1 ? #72df9099 : #ff95c699);
                                     }
 
                                     for h[i] in root.right-selection : Rectangle {
@@ -3343,9 +3437,7 @@ export component MainWindow inherits Window {
                                         width: max(2px, page.right-width * h.w);
                                         height: max(2px, page.height * h.h);
                                         border-radius: 2px;
-                                        background: #66b3ff66;
-                                        border-width: 1px;
-                                        border-color: #8cc8ffcc;
+                                        background: #66b3ff7a;
                                     }
                                 }
                             }
@@ -3383,6 +3475,95 @@ export component MainWindow inherits Window {
                                         self.absolute-position.x + self.mouse-x,
                                         self.absolute-position.y + self.mouse-y
                                     );
+                                }
+                            }
+                        }
+
+                        // Text selection/highlight drag surface. Declared
+                        // below the flip trigger zones so the corner/edge
+                        // flip triggers stay hoverable and clickable even
+                        // while Select or Highlight is armed.
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: 100%;
+                            height: 100%;
+                            background: transparent;
+                            visible: root.tool-mode != 0 && !root.closed-single
+                                && !root.flipping && !root.single-transition;
+
+                            select-left := TouchArea {
+                                x: 0px;
+                                y: 0px;
+                                width: page.unit-width;
+                                height: 100%;
+                                mouse-cursor: text;
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                        root.open-context-from-pointer(
+                                            self.absolute-position.x + self.mouse-x,
+                                            self.absolute-position.y + self.mouse-y
+                                        );
+                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                        root.selecting = true;
+                                        root.selection-begin(
+                                            0,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                    } else if (event.kind == PointerEventKind.move && root.selecting) {
+                                        root.selection-update(
+                                            0,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                    } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.selecting) {
+                                        root.selection-update(
+                                            0,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                        root.selecting = false;
+                                        root.selection-end();
+                                    }
+                                }
+                            }
+
+                            select-right := TouchArea {
+                                x: page.spine-x;
+                                y: 0px;
+                                width: page.right-width;
+                                height: 100%;
+                                visible: root.open-spread && root.has-right-page;
+                                mouse-cursor: text;
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                        root.open-context-from-pointer(
+                                            self.absolute-position.x + self.mouse-x,
+                                            self.absolute-position.y + self.mouse-y
+                                        );
+                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                        root.selecting = true;
+                                        root.selection-begin(
+                                            1,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                    } else if (event.kind == PointerEventKind.move && root.selecting) {
+                                        root.selection-update(
+                                            1,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                    } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.selecting) {
+                                        root.selection-update(
+                                            1,
+                                            self.mouse-x / self.width,
+                                            self.mouse-y / self.height
+                                        );
+                                        root.selecting = false;
+                                        root.selection-end();
+                                    }
                                 }
                             }
                         }
@@ -3499,96 +3680,6 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-
-                        // Text selection/highlight drag surface. Only active
-                        // when Select or Highlight tool is armed, so normal
-                        // page-turn clicks and corners stay unchanged. It is
-                        // always instantiated (just hidden) so hover tracking
-                        // can reference its touch areas.
-                        Rectangle {
-                            x: 0px;
-                            y: 0px;
-                            width: 100%;
-                            height: 100%;
-                            background: transparent;
-                            visible: root.tool-mode != 0 && !root.closed-single
-                                && !root.flipping && !root.single-transition;
-
-                            select-left := TouchArea {
-                                x: 0px;
-                                y: 0px;
-                                width: page.unit-width;
-                                height: 100%;
-                                mouse-cursor: text;
-                                pointer-event(event) => {
-                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
-                                        root.open-context-from-pointer(
-                                            self.absolute-position.x + self.mouse-x,
-                                            self.absolute-position.y + self.mouse-y
-                                        );
-                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-                                        root.selecting = true;
-                                        root.selection-begin(
-                                            0,
-                                            self.mouse-x / self.width,
-                                            self.mouse-y / self.height
-                                        );
-                                    } else if (event.kind == PointerEventKind.move && root.selecting) {
-                                        root.selection-update(
-                                            0,
-                                            self.mouse-x / self.width,
-                                            self.mouse-y / self.height
-                                        );
-                                    } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.selecting) {
-                                        root.selection-update(
-                                            0,
-                                            self.mouse-x / self.width,
-                                            self.mouse-y / self.height
-                                        );
-                                        root.selecting = false;
-                                        root.selection-end();
-                                    }
-                                }
-                            }
-
-                            select-right := TouchArea {
-                                x: page.spine-x;
-                                y: 0px;
-                                width: page.right-width;
-                                height: 100%;
-                                visible: root.open-spread && root.has-right-page;
-                                mouse-cursor: text;
-                                pointer-event(event) => {
-                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
-                                        root.open-context-from-pointer(
-                                            self.absolute-position.x + self.mouse-x,
-                                            self.absolute-position.y + self.mouse-y
-                                        );
-                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-                                        root.selecting = true;
-                                        root.selection-begin(
-                                            1,
-                                            self.mouse-x / self.width,
-                                            self.mouse-y / self.height
-                                        );
-                                    } else if (event.kind == PointerEventKind.move && root.selecting) {
-                                        root.selection-update(
-                                            1,
-                                            self.mouse-x / self.width,
-                                            self.mouse-y / self.height
-                                        );
-                                    } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.selecting) {
-                                        root.selection-update(
-                                            1,
-                                            self.mouse-x / self.width,
-                                            self.mouse-y / self.height
-                                        );
-                                        root.selecting = false;
-                                        root.selection-end();
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     // Comment placement surface: active with the Comment tool.
@@ -3687,10 +3778,6 @@ export component MainWindow inherits Window {
                                 vertical-alignment: center;
                             }
 
-                            Tooltip {
-                                text: @markdown("\{c.preview}");
-                            }
-
                             TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.comment-pin-clicked(c.index); }
@@ -3702,6 +3789,10 @@ export component MainWindow inherits Window {
                                         );
                                     }
                                 }
+                            }
+
+                            Tooltip {
+                                text: @markdown("\{c.preview}");
                             }
                         }
 
@@ -3730,10 +3821,6 @@ export component MainWindow inherits Window {
                                     vertical-alignment: center;
                                 }
 
-                                Tooltip {
-                                    text: @markdown("\{c.preview}");
-                                }
-
                                 TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => { root.comment-pin-clicked(c.index); }
@@ -3745,6 +3832,10 @@ export component MainWindow inherits Window {
                                             );
                                         }
                                     }
+                                }
+
+                                Tooltip {
+                                    text: @markdown("\{c.preview}");
                                 }
                             }
                         }
@@ -3821,13 +3912,14 @@ export component MainWindow inherits Window {
                             background: #ffe052;
                             border-width: root.highlight-color == 0 ? 2px : 1px;
                             border-color: root.highlight-color == 0 ? #ffffff : #8f7a2e;
-                            Tooltip {
-                                text: @markdown("Yellow highlight");
-                            }
 
                             TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.highlight-color-changed(0); }
+                            }
+
+                            Tooltip {
+                                text: @markdown("Yellow highlight");
                             }
                         }
                         Rectangle {
@@ -3837,13 +3929,14 @@ export component MainWindow inherits Window {
                             background: #72df90;
                             border-width: root.highlight-color == 1 ? 2px : 1px;
                             border-color: root.highlight-color == 1 ? #ffffff : #3f7a4c;
-                            Tooltip {
-                                text: @markdown("Green highlight");
-                            }
 
                             TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.highlight-color-changed(1); }
+                            }
+
+                            Tooltip {
+                                text: @markdown("Green highlight");
                             }
                         }
                         Rectangle {
@@ -3853,13 +3946,14 @@ export component MainWindow inherits Window {
                             background: #ff95c6;
                             border-width: root.highlight-color == 2 ? 2px : 1px;
                             border-color: root.highlight-color == 2 ? #ffffff : #8f4c68;
-                            Tooltip {
-                                text: @markdown("Pink highlight");
-                            }
 
                             TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.highlight-color-changed(2); }
+                            }
+
+                            Tooltip {
+                                text: @markdown("Pink highlight");
                             }
                         }
 
@@ -4993,21 +5087,17 @@ export component MainWindow inherits Window {
                                     // View menu and Settings).
                                     Rectangle {
                                         // In the icon-only pane the toggle matches the
-                                        // size of the surrounding tool icons.
-                                        width: root.tools-pane-compact ? 34px : 28px;
-                                        height: root.tools-pane-compact ? 30px : 24px;
-                                        border-radius: 6px;
+                                        // 40x40 compact tool tiles and their 20px glyph.
+                                        width: root.tools-pane-compact ? 40px : 28px;
+                                        height: root.tools-pane-compact ? 40px : 24px;
+                                        border-radius: root.tools-pane-compact ? 10px : 6px;
                                         background: pane-toggle.has-hover ? #2a3545 : #202732;
                                         border-width: 1px;
-                                        border-color: #313a47;
-
-                                        Tooltip {
-                                            text: @markdown("Toggle tools pane (full / icons only)");
-                                        }
+                                        border-color: pane-toggle.has-hover ? #435066 : #313a47;
 
                                         Path {
-                                            width: root.tools-pane-compact ? 22px : 16px;
-                                            height: root.tools-pane-compact ? 22px : 16px;
+                                            width: root.tools-pane-compact ? 20px : 16px;
+                                            height: root.tools-pane-compact ? 20px : 16px;
                                             x: (parent.width - self.width) / 2;
                                             y: (parent.height - self.height) / 2;
                                             viewbox-width: 24;
@@ -5026,6 +5116,10 @@ export component MainWindow inherits Window {
                                         pane-toggle := TouchArea {
                                             mouse-cursor: pointer;
                                             clicked => { root.toggle-tools-pane(); }
+                                        }
+
+                                        Tooltip {
+                                            text: @markdown("Toggle tools pane (full / icons only)");
                                         }
                                     }
                                 }
@@ -5117,8 +5211,14 @@ export component MainWindow inherits Window {
                                         background: drop-box.active
                                             ? @linear-gradient(180deg, #23405f 0%, #182c44 100%)
                                             : #171e28;
-                                        border-width: drop-box.active ? 2.5px : 1.5px;
-                                        border-color: drop-box.active ? #7fb2ec : #39465a;
+                                        border-width: 0px;
+
+                                        DashedBorder {
+                                            width: 100%;
+                                            height: 100%;
+                                            line-color: drop-box.active ? #7fb2ec : #45546a;
+                                            line-width: drop-box.active ? 2.5px : 1.5px;
+                                        }
                                     }
 
                                     VerticalLayout {

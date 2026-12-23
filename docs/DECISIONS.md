@@ -518,3 +518,19 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - The hover-armed tool can stay armed while a selection is active and the pointer is elsewhere; it disarms on Clear/Highlight/Esc or when leaving the page without a selection.
   - Printing on Windows does not yet support page ranges; macOS/Linux use CUPS `lp -o page-ranges=...`.
+
+## D-028 — UI polish: tooltips, dashed drop target, flip-zone priority, marker highlights
+
+- **Status:** accepted
+- **Date:** 2026-12-23
+- **Context:** Several small desktop UI issues remained: Slint tooltip hover trackers were declared before their TouchAreas and got skipped by hover routing, the welcome drop box only changed colors while receiving a drag, the compact tools-pane toggle still did not match the 40×40 tool tiles, the text-selection surface covered the corner/edge flip triggers when Select was armed, and outlined highlight rectangles read like HTML boxes instead of natural highlighting.
+- **Decision:**
+  - Declare every `Tooltip` after its sibling interactive `TouchArea` (and any chevron/child content) so the synthesized hover-tracking `TooltipArea` is visited first and observed instead of being skipped.
+  - Draw the welcome drop box border with a reusable rounded `DashedBorder` (four corner arcs plus short edge dashes); keep the dashed outline in both states and brighten/thicken it while a drag hovers.
+  - Size the compact tools-pane toggle to 40×40 with a 20px glyph and 10px radius, matching compact `ToolTile`.
+  - Declare the text-selection drag surface before the corner and side-edge hit-target zones so flip triggers stay on top for hover preview and clicks while Select or Highlight is armed.
+  - Remove borders from saved highlights, the active selection, and search highlights, using semi-transparent marker-style fills instead.
+- **Consequences:**
+  - Toolbar, tile, swatch, comment-pin, and pane-toggle tooltips are visible on hover after the standard delay.
+  - Text highlighting looks like ink on the page; selection remains distinct through its blue fill.
+  - The outer corners and side edges of a page always belong to page-turn triggers, even with text tools active; interior text selection is unaffected.
