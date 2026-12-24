@@ -36,6 +36,15 @@ The core owns PDF/document logic and reader state. It does not own OS UI.
     `PageInfo::aspect_ratio_with_extra_rotation(degrees)` when shell-side
     per-page rotation is also applied.
 - `get_outline(handle) -> OutlineItem[]`
+  - `OutlineItem { title, page_index?, url?, children }`: internal entries jump to
+    `page_index`; external bookmark entries carry a `url` for the platform shell.
+- `get_page_links(handle, page_index) -> PageLink[]`
+  - `PageLink { rect: NormalizedRect, target: LinkTarget }`: clickable link
+    annotations with display-normalized rectangles (intrinsic page rotation
+    applied, before shell-side extra rotation).
+  - `LinkTarget` is `Page(page_index)` for in-document jumps or `Uri(string)`
+    for external hyperlinks. Unsupported actions (launch, remote/embedded
+    destinations) are ignored.
 - `get_page_label(handle, page_index) -> string?` (if PDF has labels)
 
 ### 3. Rendering
@@ -121,8 +130,11 @@ comments in `comments.txt`, freehand ink strokes in `strokes.txt`, and free
 text annotations in `text-annotations.txt`. It restores a position through
 `GoToPage` (plus `NextPage` for the back cover). Window position/size, sound,
 compact-pane, flip-speed, cover-page, and workspace preferences live in
-`preferences.txt` because they are app settings, not document data. Mobile/web
-shells should follow the same contract semantics.
+`preferences.txt` because they are app settings, not document data. Opening
+external hyperlinks is a platform-shell concern: desktop routes only validated
+`http`, `https`, and `mailto` URIs to the OS default handler and never runs
+PDF `Launch` actions. Mobile/web shells should follow the same contract
+semantics.
 
 ### 6. Page text, selection & highlights (Phase 1.x — desktop implementation)
 - `page_text(handle, page_index) -> PageText`

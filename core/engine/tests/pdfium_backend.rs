@@ -505,3 +505,90 @@ fn page_text_validates_handles_and_page_range() {
         .expect_err("closed handle rejected");
     assert_eq!(err, PustakaError::DocumentNotFound(handle));
 }
+
+#[test]
+fn extracts_page_link_annotations_with_rotation_normalization() {
+    use pustaka_contract::LinkTarget;
+
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let links = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shared/fixtures/links.pdf");
+    let handle = engine
+        .open(&DocumentSource::Path(links))
+        .expect("links fixture opens");
+
+    let page0 = engine.page_links(handle, 0).expect("page 0 links");
+    assert_eq!(page0.len(), 2, "expected external + internal links");
+    assert!(page0.iter().any(|link| {
+        matches!(&link.target, LinkTarget::Uri(uri) if uri == "https://example.com/pustaka")
+    }));
+    assert!(page0
+        .iter()
+        .any(|link| matches!(link.target, LinkTarget::Page(1))));
+    for link in &page0 {
+        assert!(link.rect.width > 0.0 && link.rect.height > 0.0);
+        assert!(link.rect.x >= 0.0 && link.rect.y >= 0.0);
+        assert!(link.rect.x + link.rect.width <= 1.0001);
+        assert!(link.rect.y + link.rect.height <= 1.0001);
+    }
+
+    let page1 = engine.page_links(handle, 1).expect("page 1 links");
+    assert_eq!(page1.len(), 1);
+    assert!(matches!(page1[0].target, LinkTarget::Page(0)));
+
+    // Page 3 is intrinsically rotated 90°: the unrotated source rect sits in
+    // the upper half of the portrait page, which becomes the right side after
+    // clockwise rotation (rotation-normalized coordinates).
+    let page2 = engine.page_links(handle, 2).expect("page 2 links");
+    assert_eq!(page2.len(), 1);
+    assert!(matches!(
+        &page2[0].target,
+        LinkTarget::Uri(uri) if uri == "https://pustaka.example/docs"
+    ));
+    let rect = page2[0].rect;
+    assert!(rect.x > 0.5, "rotated link should sit on right: {rect:?}");
+    assert!(
+        rect.height > rect.width,
+        "rotated rect should be tall: {rect:?}"
+    );
+
+    let err = engine
+        .page_links(handle, 3)
+        .expect_err("out-of-range page rejected");
+    assert_eq!(
+        err,
+        PustakaError::PageOutOfRange {
+            page_index: 3,
+            page_count: 3
+        }
+    );
+}
+
+#[test]
+fn outline_includes_nested_entries_and_external_bookmark_links() {
+    let Some(mut engine) = engine_or_skip() else {
+        return;
+    };
+    let links = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../shared/fixtures/links.pdf");
+    let handle = engine
+        .open(&DocumentSource::Path(links))
+        .expect("links fixture opens");
+
+    let outline = engine.outline(handle).expect("outline");
+    assert_eq!(outline.len(), 3);
+    assert_eq!(outline[0].title, "Chapter 1");
+    assert_eq!(outline[0].page_index, Some(0));
+    assert_eq!(outline[0].url, None);
+    assert_eq!(outline[1].title, "Chapter 2");
+    assert_eq!(outline[1].page_index, Some(1));
+    assert_eq!(outline[1].children.len(), 1);
+    assert_eq!(outline[1].children[0].title, "Section 2.1");
+    assert_eq!(outline[1].children[0].page_index, Some(2));
+    assert_eq!(outline[2].title, "Website");
+    assert_eq!(outline[2].page_index, None);
+    assert_eq!(
+        outline[2].url.as_deref(),
+        Some("https://example.com/bookmark")
+    );
+}

@@ -17,12 +17,14 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use pdfium_render::prelude::{
-    PdfBookmark, PdfDocument, PdfDocumentMetadataTagType, PdfPageRenderRotation, PdfRenderConfig,
-    PdfSearchDirection, PdfSearchOptions, Pdfium, PdfiumError, PdfiumInternalError,
+    PdfAction, PdfBookmark, PdfDestination, PdfDocument, PdfDocumentMetadataTagType,
+    PdfPageRenderRotation, PdfRenderConfig, PdfSearchDirection, PdfSearchOptions, Pdfium,
+    PdfiumError, PdfiumInternalError,
 };
 use pustaka_contract::{
-    DocumentInfo, DocumentSource, NormalizedRect, OutlineItem, PageIndex, PageInfo, PageText,
-    PageTextChar, PustakaError, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
+    DocumentInfo, DocumentSource, LinkTarget, NormalizedRect, OutlineItem, PageIndex, PageInfo,
+    PageLink, PageText, PageTextChar, PustakaError, RenderRequest, RenderedPage, SearchMatch,
+    SearchOptions,
 };
 
 use crate::backend::{BackendDocumentId, PdfBackend};
@@ -198,12 +200,69 @@ impl PdfBackend for PdfiumBackend {
 
     fn outline(&self, document: BackendDocumentId) -> Result<Vec<OutlineItem>, PustakaError> {
         let open = self.document(document)?;
-        Ok(open
+        // `bookmarks().iter()` walks every descendant; start at the first
+        // top-level bookmark and follow siblings so children are collected
+        // recursively exactly once.
+        let mut outline = Vec::new();
+        let mut bookmark = open.document.bookmarks().root();
+        while let Some(current) = bookmark {
+            outline.push(collect_outline(&current, open.page_count));
+            bookmark = current.next_sibling();
+        }
+        Ok(outline)
+    }
+
+    fn page_links(
+        &self,
+        document: BackendDocumentId,
+        page_index: PageIndex,
+    ) -> Result<Vec<PageLink>, PustakaError> {
+        let open = self.document(document)?;
+        check_page_index(open, page_index)?;
+
+        let page = open
             .document
-            .bookmarks()
-            .iter()
-            .map(|bookmark| collect_outline(&bookmark))
-            .collect())
+            .pages()
+            .get(page_index as i32)
+            .map_err(map_render_error)?;
+
+        let display_width = page.width().value;
+        let display_height = page.height().value;
+        if display_width <= 0.0 || display_height <= 0.0 {
+            return Ok(Vec::new());
+        }
+        let rotation = page.rotation().map(rotation_to_degrees).unwrap_or(0);
+        let (unrotated_width, unrotated_height) = if rotation % 180 == 90 {
+            (display_height, display_width)
+        } else {
+            (display_width, display_height)
+        };
+
+        let mut links = Vec::new();
+        for link in page.links().iter() {
+            let Some(target) = link_target(&link, open.page_count) else {
+                continue;
+            };
+            let Ok(rect) = link.rect() else {
+                continue;
+            };
+            let Some(normalized) = normalized_text_rect(
+                rect.left().value,
+                rect.right().value,
+                rect.bottom().value,
+                rect.top().value,
+                unrotated_width,
+                unrotated_height,
+                rotation,
+            ) else {
+                continue;
+            };
+            links.push(PageLink {
+                rect: normalized,
+                target,
+            });
+        }
+        Ok(links)
     }
 
     fn search(
@@ -510,20 +569,92 @@ fn check_page_index(open: &OpenDocument, page_index: PageIndex) -> Result<(), Pu
     Ok(())
 }
 
-fn collect_outline(bookmark: &PdfBookmark) -> OutlineItem {
-    let title = bookmark.title().unwrap_or_default();
-    let page_index = bookmark
+fn destination_page(destination: &PdfDestination<'_>, page_count: u32) -> Option<PageIndex> {
+    let page = u32::try_from(destination.page_index().ok()?).ok()?;
+    (page < page_count).then_some(page)
+}
+
+fn sanitize_uri(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+/// Resolve the actionable target of a PDF link annotation. Unsupported
+/// action types (launch/remote/embedded) are ignored so shells never execute
+/// arbitrary local commands from untrusted PDFs.
+fn link_target(link: &pdfium_render::prelude::PdfLink<'_>, page_count: u32) -> Option<LinkTarget> {
+    if let Some(destination) = link.destination() {
+        if let Some(page) = destination_page(&destination, page_count) {
+            return Some(LinkTarget::Page(page));
+        }
+    }
+    match link.action()? {
+        PdfAction::LocalDestination(action) => {
+            let destination = action.destination().ok()?;
+            destination_page(&destination, page_count).map(LinkTarget::Page)
+        }
+        PdfAction::Uri(action) => action
+            .uri()
+            .ok()
+            .and_then(|uri| sanitize_uri(&uri))
+            .map(LinkTarget::Uri),
+        PdfAction::RemoteDestination(_)
+        | PdfAction::EmbeddedDestination(_)
+        | PdfAction::Launch(_)
+        | PdfAction::Unsupported(_) => None,
+    }
+}
+
+fn outline_target(bookmark: &PdfBookmark, page_count: u32) -> (Option<PageIndex>, Option<String>) {
+    let mut page_index = bookmark
         .destination()
-        .and_then(|destination| destination.page_index().ok())
-        .and_then(|index| u32::try_from(index).ok());
+        .and_then(|destination| destination_page(&destination, page_count));
+    let mut url = None;
+
+    if let Some(action) = bookmark.action() {
+        match action {
+            PdfAction::LocalDestination(local) => {
+                if page_index.is_none() {
+                    page_index = local
+                        .destination()
+                        .ok()
+                        .and_then(|destination| destination_page(&destination, page_count));
+                }
+            }
+            PdfAction::Uri(uri_action) => {
+                if let Ok(uri) = uri_action.uri() {
+                    url = sanitize_uri(&uri);
+                }
+            }
+            PdfAction::RemoteDestination(_)
+            | PdfAction::EmbeddedDestination(_)
+            | PdfAction::Launch(_)
+            | PdfAction::Unsupported(_) => {}
+        }
+    }
+
+    if page_index.is_some() {
+        url = None;
+    }
+    (page_index, url)
+}
+
+fn collect_outline(bookmark: &PdfBookmark, page_count: u32) -> OutlineItem {
+    let title = bookmark.title().unwrap_or_default();
+    let (page_index, url) = outline_target(bookmark, page_count);
     let children = bookmark
         .iter_direct_children()
-        .map(|child| collect_outline(&child))
+        .map(|child| collect_outline(&child, page_count))
         .collect();
 
     OutlineItem {
         title,
         page_index,
+        url,
         children,
     }
 }

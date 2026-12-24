@@ -90,11 +90,33 @@ impl Default for PageInfo {
     }
 }
 
+/// Destination of a link annotation or external bookmark. Internal targets
+/// stay inside the document; external URIs are opened by the platform shell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkTarget {
+    /// Jump directly to a zero-based page in the same document.
+    Page(PageIndex),
+    /// Open an external URI (for example `https://…` or `mailto:…`).
+    Uri(String),
+}
+
+/// A clickable link annotation on a page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageLink {
+    /// Clickable area in display-normalized page coordinates (top-left origin,
+    /// after the page's intrinsic rotation, before shell-side extra rotation).
+    pub rect: NormalizedRect,
+    pub target: LinkTarget,
+}
+
 /// A table-of-contents entry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutlineItem {
     pub title: String,
+    /// Internal page target for jump entries.
     pub page_index: Option<PageIndex>,
+    /// External URI for entries whose bookmark action opens a link.
+    pub url: Option<String>,
     pub children: Vec<OutlineItem>,
 }
 
@@ -687,6 +709,13 @@ pub trait DocumentEngine {
         page_index: PageIndex,
     ) -> Result<PageInfo, PustakaError>;
     fn outline(&self, handle: DocumentHandle) -> Result<Vec<OutlineItem>, PustakaError>;
+    /// Return clickable link annotations for one page, with display-normalized
+    /// rectangles and their in-document or external targets.
+    fn page_links(
+        &self,
+        handle: DocumentHandle,
+        page_index: PageIndex,
+    ) -> Result<Vec<PageLink>, PustakaError>;
     fn search(
         &self,
         handle: DocumentHandle,

@@ -109,3 +109,18 @@ fn closing_removes_document() {
     let err = engine.document_info(handle).expect_err("handle is gone");
     assert_eq!(err, PustakaError::DocumentNotFound(handle));
 }
+
+#[test]
+fn demo_page_links_are_empty_but_validate_pages() {
+    let mut engine = demo_engine(3);
+    let handle = engine.open(&demo_source()).unwrap();
+    assert!(engine.page_links(handle, 0).expect("links").is_empty());
+    let err = engine.page_links(handle, 3).expect_err("out of range");
+    assert_eq!(
+        err,
+        PustakaError::PageOutOfRange {
+            page_index: 3,
+            page_count: 3
+        }
+    );
+}

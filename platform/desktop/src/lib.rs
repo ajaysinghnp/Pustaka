@@ -18,6 +18,7 @@ pub mod recent;
 pub mod settings;
 pub mod strokes;
 pub mod text_notes;
+pub mod urls;
 
 pub use audio::PageTurnSound;
 pub use bookmarks::BookmarkStore;
@@ -33,3 +34,4 @@ pub use recent::RecentFiles;
 pub use settings::{Preferences, WindowGeometry};
 pub use strokes::StrokeStore;
 pub use text_notes::TextNoteStore;
+pub use urls::{normalize_external_url, open_external_url};

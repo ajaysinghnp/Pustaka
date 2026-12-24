@@ -47,7 +47,7 @@ The app should support the core reading experience users expect from a flipbook 
 
 Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - Page flip sound (toggleable).
-- Search text within document.
+- Search text within document (implemented, with Ctrl/Cmd+V and right-click Paste in the query box).
 - Recent files list.
 - Remember last opened page per document and app window position/size across restarts (implemented).
 - Text selection/copy, highlight color choice, and recoloring/clearing highlights (implemented).
@@ -73,12 +73,13 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - FR-R1: User can navigate by next/previous page.
 - FR-R2: User can jump to a specific page number.
 - FR-R3: User can navigate via thumbnails.
-- FR-R4: User can navigate via TOC/outline when present.
+- FR-R4: User can open a sliding TOC/pages drawer from the toolbar; it has Contents and Pages tabs, defaults to Contents when the PDF has a digital outline and Pages otherwise, and Contents entries jump to their topic page or external link.
 - FR-R5: Current page / total pages are always visible.
 - FR-R6: Page-turn animation reflects direction and progress.
 - FR-R7: Users can optionally treat the PDF's first and last pages as the physical hardcovers (default off); the PDF cover is drawn at its natural page rectangle (no zoom/stretch), the generated hardcover overhang, spine, hinge, and edge structure are preserved but their tones blend with the cover page's sampled edge color, and cover pages are skipped in interior navigation.
 - FR-R8: Page-turn corner/edge triggers are confined to the empty margins outside a page's text/content bounds so text near page edges remains selectable; pages without text keep the full trigger reach.
-- FR-R9: In the open hardcover view (pages inside, only cover edges visible), the page block is visually separated from the cover casing by a recessed gutter shadow, rolled cover lips along the top, bottom, and fore-edges, and 45-degree turned-in hardcover corners with rolled tips.
+- FR-R9: In the open hardcover view (pages inside, only cover edges visible), depth cues live on the exposed cover rim rather than on page content: the raised page block casts soft outward shadows onto the recessed cover tray, the cover board has a fine outer bevel, and its corners show 45-degree mitered turn-ins.
+- FR-R10: Internal and external PDF hyperlinks are detected: internal page links jump directly to their destination page, external web/mail links open through the operating system's default handler, and unsafe link actions (local launch/file or script URIs) are ignored. On pages containing links, holding Cmd/Ctrl temporarily suspends the Select tool (including its hover auto-arm), shows a hand cursor over links, and clicks links directly; releasing the modifier restores selection.
 
 ### 6.3 View
 - FR-V1: Single-page and spread modes are supported.

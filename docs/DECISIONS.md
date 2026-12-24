@@ -671,3 +671,62 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - The open-hardcover overlay is purely visual (no pointer interception); corner roll tips slightly overlap page corners by design.
   - Closed hardcover and cover-transition states are unchanged except where the casing shell is already shown.
+  - Refined by D-036: the inward/over-page depth cues read reversed; depth was moved onto the cover rim.
+
+## D-036 — Put open-hardcover depth on the cover rim, not on pages
+
+- **Status:** accepted
+- **Date:** 2026-12-24
+- **Context:** D-035 placed shadows, rolled lips, and corner tips over the page block, which made the depth read backwards (as if covers sat above the pages). The desired modern look needs pages to feel like the clean top layer, with the cover casing recessed beneath them and depth visible on the exposed cover rim.
+- **Decision:**
+  - Remove all shading and corner shapes that overlap the page rectangle; `HardcoverCasingDepth` now paints only on the `26px` side / `18px` top-bottom cover rim.
+  - Reverse the shadow direction: soft shadows originate at the page boundary and fade outward onto the cover tray, with slightly stronger falloff on bottom/right.
+  - Keep pages pristine and add a crisp outer tray edge (subtle top/left highlight, bottom/right dark hairline) plus a fine bevel just inside the cover's outer edge.
+  - Replace the rolled in-page corner tips with full 45-degree mitered corner panels on the cover rim, carrying the folded-corner depth without covering page artwork.
+- **Why:**
+  - Reads as a raised page block sitting on a recessed, thick cover board rather than covers tucked over page corners.
+  - Neutral translucent shadows/highlights blend with both default hardcover colors and PDF-sampled cover tints.
+- **Alternatives considered:**
+  - **Keep inward shadows but lighten them** — rejected; the direction still implies covers sit above pages.
+  - **Add a solid drop shadow around the whole book** — rejected; it would not communicate the page-to-cover separation inside the casing.
+- **Consequences:**
+  - Pages stay unobstructed, especially at the corners where page-turn affordances and text selection live.
+  - Depth is subtle on very dark default covers because outer shadows darken dark leather; the outer bevel and corner miter highlights keep the rim readable.
+
+## D-037 — TOC/pages drawer and PDF hyperlink contract
+
+- **Status:** accepted
+- **Date:** 2026-12-24
+- **Context:** PDF outlines were only used for status text and had no UI, and link annotations were not exposed by the core contract, so readers could not jump through a table of contents, browse a page list, or follow internal/external links in PDFs.
+- **Decision:**
+  - Extend the portable contract with `OutlineItem.url`, `PageLink { rect, target }`, and `LinkTarget::Page | Uri`; add `DocumentEngine::page_links(handle, page_index)` (and the matching `PdfBackend` method) returning display-normalized rectangles with intrinsic page rotation applied, reusing the text-rect normalization.
+  - In PDFium, map link annotations from `destination()` / `LocalDestination` and `Uri` actions; ignore launch, remote/embedded destination, and unsupported actions so untrusted PDFs cannot trigger local execution. Map external bookmark actions to `OutlineItem.url`.
+  - Desktop opens external links through a new platform adapter (`pustaka_platform_desktop::urls`) using the OS default handler (`open` / `xdg-open` / `rundll32`); only normalized `http`, `https`, and `mailto` URIs (plus bare hosts promoted to `https://`) are accepted, and `file:`, `javascript:`, path-like, control/whitespace, and malformed schemes are rejected. Internal `Page` links and TOC entries dispatch `ReaderAction::GoToPage`.
+  - Add a toolbar Contents button that toggles a right-side sliding Contents & pages drawer (`animate x`) with Contents and Pages tabs. When opening, Contents is selected if the flattened outline has entries, otherwise Pages. Nested outline rows are indented with page labels or external-link markers; Pages lists every page and highlights the visible page(s).
+  - Load and flatten the outline when a document opens, cache per-page link annotations lazily, and render hover-highlighted, tooltip-bearing link hit areas over the visible pages. Read mode activates links directly; when the Select tool is armed (including its hover auto-arm), holding Cmd/Ctrl temporarily suspends selection on pages that contain links so the link layer wins with a hand cursor and link clicks, and releasing the modifier restores text selection. Annotation tools keep their surfaces; flip-trigger zones remain above links and right-click still opens the page context menu.
+- **Why:**
+  - Keeping link extraction and normalization in the core makes mobile/web shells reuse identical geometry and targets, while URL opening stays a platform adapter responsibility.
+  - Gating link interaction behind Cmd/Ctrl while Select is armed avoids stealing drags/clicks from text selection, while still giving links a familiar modifier-click path; highlighting, comment, draw, and text tools remain untouched and the existing flip-trigger/context-menu routing stays intact.
+- **Alternatives considered:**
+  - **Open links from PDFium actions directly in the core** — rejected; core must remain platform-agnostic and must not execute OS launch actions.
+  - **Render link boxes permanently on the page** — rejected; permanent outlines clutter the book look, so subtle hover feedback plus pointer cursor and tooltip are used.
+  - **Open drawer only when a TOC exists** — rejected; the Pages tab is still useful without an outline, and the drawer explains the missing TOC while defaulting to Pages.
+- **Consequences:**
+  - PDFs remain read-only (link annotations are only read and overlaid; TOC navigation is state-only).
+  - New fixture `shared/fixtures/links.pdf` covers internal/external link extraction, a rotated page link rectangle, nested outline entries, and an external bookmark; demo backend returns no links while still validating page range.
+  - Safe URI filtering blocks potentially malicious `Launch`/`file:`/script links; web and mail links open externally in the OS handler.
+
+## D-038 — Search box clipboard paste and right-click paste menu
+
+- **Status:** accepted
+- **Date:** 2026-12-24
+- **Context:** Pasting into the document search field did not work: the native menu bar's global Ctrl/Cmd+V **Paste PDF Path** shortcut is consumed before Slint's text input receives the key event, and the search field had no right-click paste menu.
+- **Decision:**
+  - Track whether the search text input has focus on the Slint root (`search-input-focused`) and make the Edit menu's `Ctrl/Cmd+V` item contextual: titled **Paste** and applying to the search query when the search field is focused, otherwise keeping **Paste PDF Path** and leaving keyboard focus in the query when it is active.
+  - Since the native menu bar can intercept the shortcut before widget delivery, Rust asks the search field to paste at its current caret/selection through a monotonically increasing `search-paste-tick` property; the field also handles Ctrl/Cmd+V (and Ctrl/Cmd+A) directly in its key handler when events reach it.
+  - Add a compact right-click PopupWindow menu on the search field (transparent TouchArea behind the TextInput catches ignored right-clicks) with **Paste** and **Select all** actions using `TextInput.paste()` / `select-all()`, preserving caret/selection and returning focus to the input.
+- **Why:**
+  - Restores the standard desktop expectation that Ctrl/Cmd+V and right-click Paste work in any focused text box, without removing the existing **Paste PDF Path** feature outside the search box.
+- **Consequences:**
+  - Clipboard reads continue through the existing Slint/winit clipboard integration; PDFs remain read-only and no new dependencies are added.
+  - Search field context actions are UI-only; the core search contract is unchanged.

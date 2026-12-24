@@ -9,5 +9,8 @@ Small, generated PDF fixtures used by tests and the built-in demo document.
   corner marker, used to verify intrinsic page rotation handling.
 - `rotated_text.pdf` — single `/Rotate 90` page with a short `Rotated Text`
   string, used to verify search highlight normalization on rotated pages.
+- `links.pdf` — three pages with external URI and internal destination link
+  annotations (the third page is `/Rotate 90`) plus a nested outline with an
+  external bookmark link, used to verify page-link and TOC link extraction.
 
 Do not commit large proprietary PDFs here.

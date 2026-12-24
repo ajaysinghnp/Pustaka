@@ -8,18 +8,18 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use pustaka_contract::{
-    DocumentEngine, DocumentHandle, DocumentSource, HighlightColor, InkColor, NormalizedPoint,
-    NormalizedRect,
-    PageComment, PageIndex, PageInfo, PageStroke, PageText, PageTextAnnotation, PustakaError,
-    ReaderAction, ReaderState, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
-    TextHighlight, TextRange, Viewport, A4_ASPECT,
+    DocumentEngine, DocumentHandle, DocumentSource, HighlightColor, InkColor, LinkTarget,
+    NormalizedPoint, NormalizedRect, OutlineItem, PageComment, PageIndex, PageInfo, PageLink,
+    PageStroke, PageText, PageTextAnnotation, PustakaError, ReaderAction, ReaderState,
+    RenderRequest, RenderedPage, SearchMatch, SearchOptions, TextHighlight, TextRange, Viewport,
+    A4_ASPECT,
 };
 use pustaka_engine::{PdfiumBackend, PustakaEngine, ReaderSession};
 use pustaka_platform_desktop::{
-    print_pdf_file_with_options, write_png_file, AppPaths, BookmarkStore, CommentStore, FileDialog,
-    HighlightStore, ImageClipboard, PageTurnSound, Preferences, PrintOptions, ReadingPosition,
-    ReadingPositions, RecentFiles, RfdFileDialog, StrokeStore, SystemClipboard, TextClipboard,
-    TextNoteStore, WindowGeometry,
+    open_external_url, print_pdf_file_with_options, write_png_file, AppPaths, BookmarkStore,
+    CommentStore, FileDialog, HighlightStore, ImageClipboard, PageTurnSound, Preferences,
+    PrintOptions, ReadingPosition, ReadingPositions, RecentFiles, RfdFileDialog, StrokeStore,
+    SystemClipboard, TextClipboard, TextNoteStore, WindowGeometry,
 };
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 use slint::{
@@ -27,8 +27,8 @@ use slint::{
 };
 
 use crate::{
-    CommentItem, CommentPin, HighlightRect, MainWindow, OverlayRect, RecentDocument,
-    SavedHighlightRect, SearchResult, StrokeItem, TextNoteItem, ToolItem,
+    CommentItem, CommentPin, HighlightRect, LinkItem, MainWindow, OverlayRect, PageEntry,
+    RecentDocument, SavedHighlightRect, SearchResult, StrokeItem, TextNoteItem, TocEntry, ToolItem,
 };
 
 /// Long edge (in pixels) used when rasterizing a page for the reader stage.
@@ -353,6 +353,14 @@ struct ContextMenuState {
     menu_y: f32,
 }
 
+#[derive(Debug, Clone)]
+struct TocEntryData {
+    depth: i32,
+    title: String,
+    page_index: Option<PageIndex>,
+    url: Option<String>,
+}
+
 pub struct AppState {
     engine: PustakaEngine<PdfiumBackend>,
     handle: Option<DocumentHandle>,
@@ -408,6 +416,11 @@ pub struct AppState {
     next_comment_id: u64,
     comment_editor: Option<CommentEditorTarget>,
     comments_open: bool,
+    /// Digital table of contents / page-list drawer state.
+    toc_open: bool,
+    toc_tab: i32,
+    toc_entries: Vec<TocEntryData>,
+    page_links: HashMap<PageIndex, Vec<PageLink>>,
     context_menu: Option<ContextMenuState>,
     tool_mode: TextTool,
     highlight_color: HighlightColor,
@@ -600,6 +613,10 @@ impl AppState {
             next_comment_id: 1,
             comment_editor: None,
             comments_open: false,
+            toc_open: false,
+            toc_tab: 0,
+            toc_entries: Vec::new(),
+            page_links: HashMap::new(),
             context_menu: None,
             tool_mode: TextTool::Read,
             highlight_color: HighlightColor::Yellow,
@@ -625,6 +642,24 @@ impl AppState {
             self.page_texts.insert(page_index, text);
         }
         self.page_texts.get(&page_index)
+    }
+
+    /// Load and cache clickable link annotations for a page.
+    fn ensure_page_links(&mut self, page_index: PageIndex) -> &[PageLink] {
+        if !self.page_links.contains_key(&page_index) {
+            let links = match self.handle {
+                Some(handle) => self
+                    .engine
+                    .page_links(handle, page_index)
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            };
+            self.page_links.insert(page_index, links);
+        }
+        self.page_links
+            .get(&page_index)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// Extra clockwise rotation for one page, from the active session.
@@ -1099,6 +1134,217 @@ fn push_comments(ui: &MainWindow, state: &AppState) {
     ui.set_comments_open(state.comments_open);
 }
 
+fn flatten_outline(items: &[OutlineItem], depth: i32, out: &mut Vec<TocEntryData>) {
+    for item in items {
+        let title = item.title.trim();
+        let title = if title.is_empty() {
+            "Untitled".to_string()
+        } else {
+            title.to_string()
+        };
+        out.push(TocEntryData {
+            depth,
+            title,
+            page_index: item.page_index,
+            url: item.url.clone(),
+        });
+        flatten_outline(&item.children, depth + 1, out);
+    }
+}
+
+fn push_toc_ui(ui: &MainWindow, state: &AppState) {
+    let toc_items: Vec<TocEntry> = state
+        .toc_entries
+        .iter()
+        .map(|entry| {
+            let external = entry.page_index.is_none() && entry.url.is_some();
+            let page_label = entry
+                .page_index
+                .map(|page| format!("{}", page + 1))
+                .unwrap_or_default();
+            TocEntry {
+                title: entry.title.clone().into(),
+                depth: entry.depth,
+                page_label: page_label.into(),
+                external,
+            }
+        })
+        .collect();
+
+    let (page_count, visible_pages) = state
+        .session
+        .as_ref()
+        .map(|session| {
+            let reader = session.state();
+            let visible = if reader.at_front_cover || reader.at_back_cover {
+                Vec::new()
+            } else {
+                reader.visible_pages
+            };
+            (reader.page_count, visible)
+        })
+        .unwrap_or((0, Vec::new()));
+    let page_items: Vec<PageEntry> = (0..page_count)
+        .map(|page| PageEntry {
+            label: format!("Page {}", page + 1).into(),
+            number: i32::try_from(page).unwrap_or(i32::MAX),
+            active: visible_pages.contains(&page),
+        })
+        .collect();
+
+    ui.set_toc_open(state.toc_open);
+    ui.set_toc_tab(state.toc_tab);
+    ui.set_toc_has_outline(!state.toc_entries.is_empty());
+    ui.set_toc_items(ModelRc::new(VecModel::from(toc_items)));
+    ui.set_page_items(ModelRc::new(VecModel::from(page_items)));
+}
+
+fn link_items_for_side(state: &mut AppState, side: usize) -> Vec<LinkItem> {
+    let Some((page, rotation)) = visible_page_for_side(state, side) else {
+        return Vec::new();
+    };
+    let links = state.ensure_page_links(page).to_vec();
+    links
+        .into_iter()
+        .map(|link| {
+            let rect = link.rect.rotated_clockwise(rotation);
+            let tip = match &link.target {
+                LinkTarget::Page(page) => format!("Go to page {}", page + 1),
+                LinkTarget::Uri(uri) => format!("Open link: {uri}"),
+            };
+            LinkItem {
+                x: rect.x,
+                y: rect.y,
+                w: rect.width,
+                h: rect.height,
+                tip: tip.into(),
+            }
+        })
+        .collect()
+}
+
+fn push_page_links(ui: &MainWindow, state: &mut AppState) {
+    let left = link_items_for_side(state, 0);
+    let right = link_items_for_side(state, 1);
+    ui.set_left_links(ModelRc::new(VecModel::from(left)));
+    ui.set_right_links(ModelRc::new(VecModel::from(right)));
+}
+
+fn clear_toc_ui(ui: &MainWindow, state: &mut AppState) {
+    state.toc_open = false;
+    state.toc_tab = 0;
+    state.toc_entries.clear();
+    state.page_links.clear();
+    ui.set_toc_open(false);
+    ui.set_toc_tab(0);
+    ui.set_toc_has_outline(false);
+    ui.set_toc_items(ModelRc::new(VecModel::from(Vec::<TocEntry>::new())));
+    ui.set_page_items(ModelRc::new(VecModel::from(Vec::<PageEntry>::new())));
+    ui.set_left_links(ModelRc::new(VecModel::from(Vec::<LinkItem>::new())));
+    ui.set_right_links(ModelRc::new(VecModel::from(Vec::<LinkItem>::new())));
+}
+
+fn goto_page_index(ui: &MainWindow, state: &mut AppState, page_index: PageIndex) {
+    close_context_menu(ui, state);
+    state.flip = None;
+    state.pending_flip_steps = 0;
+    state.selection = None;
+    state.selection_drag = None;
+    let Some(session) = state.session.as_mut() else {
+        return;
+    };
+    session.dispatch(ReaderAction::GoToPage(page_index));
+    state.status = format!("Jumped to page {}.", page_index + 1);
+    sync_auto_tool(ui, state);
+    refresh(ui, state);
+}
+
+fn activate_link_target(ui: &MainWindow, state: &mut AppState, target: LinkTarget) {
+    match target {
+        LinkTarget::Page(page_index) => {
+            goto_page_index(ui, state, page_index);
+        }
+        LinkTarget::Uri(uri) => match open_external_url(&uri) {
+            Ok(url) => {
+                state.status = format!("Opened link in browser: {url}");
+            }
+            Err(error) => {
+                state.status = format!("Could not open link: {error}");
+            }
+        },
+    }
+    ui.set_status_text(state.status.clone().into());
+}
+
+fn toggle_toc_drawer(ui: &MainWindow, state: &mut AppState) {
+    if state.session.is_none() {
+        return;
+    }
+    if state.toc_open {
+        state.toc_open = false;
+        push_toc_ui(ui, state);
+        return;
+    }
+    if state.search.open {
+        close_search(ui, state);
+    }
+    if state.comments_open {
+        state.comments_open = false;
+        ui.set_comments_open(false);
+    }
+    close_context_menu(ui, state);
+    state.toc_open = true;
+    state.toc_tab = if state.toc_entries.is_empty() { 1 } else { 0 };
+    push_toc_ui(ui, state);
+}
+
+fn close_toc_drawer(ui: &MainWindow, state: &mut AppState) {
+    if !state.toc_open {
+        return;
+    }
+    state.toc_open = false;
+    ui.set_toc_open(false);
+}
+
+fn set_toc_tab(ui: &MainWindow, state: &mut AppState, tab: i32) {
+    state.toc_tab = if tab == 1 { 1 } else { 0 };
+    ui.set_toc_tab(state.toc_tab);
+}
+
+fn toc_entry_clicked(ui: &MainWindow, state: &mut AppState, index: usize) {
+    let Some(entry) = state.toc_entries.get(index).cloned() else {
+        return;
+    };
+    if let Some(page_index) = entry.page_index {
+        goto_page_index(ui, state, page_index);
+    } else if let Some(url) = entry.url {
+        activate_link_target(ui, state, LinkTarget::Uri(url));
+    } else {
+        state.status = "This contents entry has no destination.".to_string();
+        ui.set_status_text(state.status.clone().into());
+    }
+}
+
+fn page_entry_clicked(ui: &MainWindow, state: &mut AppState, page_index: usize) {
+    let Some(page_index) = PageIndex::try_from(page_index).ok() else {
+        return;
+    };
+    goto_page_index(ui, state, page_index);
+}
+
+fn link_clicked(ui: &MainWindow, state: &mut AppState, side: usize, index: usize) {
+    let Some((page, _)) = visible_page_for_side(state, side) else {
+        return;
+    };
+    let target = state
+        .ensure_page_links(page)
+        .get(index)
+        .map(|link| link.target.clone());
+    if let Some(target) = target {
+        activate_link_target(ui, state, target);
+    }
+}
+
 fn ink_kind(color: InkColor) -> i32 {
     match color {
         InkColor::Ink => 0,
@@ -1362,6 +1608,8 @@ fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
             .unwrap_or(false),
     );
     push_comments(ui, state);
+    push_page_links(ui, state);
+    push_toc_ui(ui, state);
 }
 
 fn save_highlights(state: &mut AppState) {
@@ -2500,6 +2748,7 @@ fn set_presentation_mode(ui: &MainWindow, state: &mut AppState, enabled: bool) {
         close_context_menu(ui, state);
         state.comments_open = false;
         ui.set_comments_open(false);
+        close_toc_drawer(ui, state);
         ui.set_settings_open(false);
         ui.set_show_about(false);
         ui.set_show_dock_menu(false);
@@ -2708,6 +2957,9 @@ fn toggle_comments_panel(ui: &MainWindow, state: &mut AppState) {
     state.comments_open = !state.comments_open;
     if state.comments_open && state.search.open {
         close_search(ui, state);
+    }
+    if state.comments_open && state.toc_open {
+        close_toc_drawer(ui, state);
     }
     ui.set_comments_open(state.comments_open);
     if state.comments_open {
@@ -3124,6 +3376,7 @@ fn reset_search(ui: &MainWindow, state: &mut AppState) {
     state.search = SearchState::default();
     ui.set_search_query("".into());
     ui.set_search_open(false);
+    ui.set_search_input_focused(false);
     ui.set_search_match_case(false);
     ui.set_search_whole_word(false);
     ui.set_search_summary("Type to search this document.".into());
@@ -3143,6 +3396,9 @@ fn open_search(ui: &MainWindow, state: &mut AppState) {
         state.comments_open = false;
         ui.set_comments_open(false);
     }
+    if state.toc_open {
+        close_toc_drawer(ui, state);
+    }
     state.search.open = true;
     ui.set_search_open(true);
     ui.set_search_focus_tick(ui.get_search_focus_tick().saturating_add(1));
@@ -3154,6 +3410,7 @@ fn close_search(ui: &MainWindow, state: &mut AppState) {
         return;
     }
     state.search.open = false;
+    ui.set_search_input_focused(false);
     push_search_ui(ui, state);
 }
 
@@ -3343,6 +3600,7 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     let Some(reader) = state.session.as_ref().map(|session| session.state()) else {
         state.comments_open = false;
         state.comment_editor = None;
+        clear_toc_ui(ui, state);
         ui.set_comments_open(false);
         ui.set_comment_editor_open(false);
         ui.set_text_editor_open(false);
@@ -3416,9 +3674,7 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
             .unwrap_or_else(|| reader.page_count.saturating_sub(1));
         let front_image = state.page_image(front, 0).unwrap_or_default();
         let back_image = state.page_image(back, 0).unwrap_or_default();
-        ui.set_front_cover_tint(
-            cover_tint_from_image(&front_image).unwrap_or(DEFAULT_COVER_TINT),
-        );
+        ui.set_front_cover_tint(cover_tint_from_image(&front_image).unwrap_or(DEFAULT_COVER_TINT));
         ui.set_back_cover_tint(cover_tint_from_image(&back_image).unwrap_or(DEFAULT_COVER_TINT));
         ui.set_front_cover_image(front_image);
         ui.set_back_cover_image(back_image);
@@ -3681,6 +3937,7 @@ fn open_source(
                 .unwrap_or(0)
                 .saturating_add(1);
             reset_search(ui, state);
+            clear_toc_ui(ui, state);
 
             match state.engine.document_info(handle) {
                 Ok(info) => {
@@ -3706,6 +3963,9 @@ fn open_source(
                         }
                     });
                     state.session = Some(session);
+                    let outline = state.engine.outline(handle).unwrap_or_default();
+                    state.toc_entries.clear();
+                    flatten_outline(&outline, 0, &mut state.toc_entries);
                     state.title = info
                         .title
                         .clone()
@@ -3814,6 +4074,7 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.next_comment_id = 1;
     state.comment_editor = None;
     state.comments_open = false;
+    clear_toc_ui(ui, state);
     state.context_menu = None;
     state.selection = None;
     state.selection_drag = None;
@@ -4217,6 +4478,14 @@ fn cut_selection(ui: &MainWindow, state: &mut AppState) {
 }
 
 fn paste_pdf_path(ui: &MainWindow, state: &mut AppState) {
+    // While the search box is focused, Ctrl/Cmd+V pastes clipboard text into
+    // the query instead of treating it as a PDF path. The native menu bar can
+    // consume the shortcut before Slint's text input sees it, so ask the
+    // search field to paste at its current caret/selection.
+    if state.search.open && ui.get_search_input_focused() {
+        ui.set_search_paste_tick(ui.get_search_paste_tick().saturating_add(1));
+        return;
+    }
     let text = match state.clipboard.get_text() {
         Ok(text) => text.trim().to_string(),
         Err(error) => {
@@ -5381,6 +5650,84 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
                     toggle_comments_panel(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_toc_toggle({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    toggle_toc_drawer(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_toc_close({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    close_toc_drawer(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_toc_tab_changed({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |tab| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    set_toc_tab(&ui, &mut state, tab);
+                }
+            }
+        }
+    });
+
+    ui.on_toc_entry_clicked({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(index) = usize::try_from(index) {
+                        toc_entry_clicked(&ui, &mut state, index);
+                    }
+                }
+            }
+        }
+    });
+
+    ui.on_page_entry_clicked({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |page| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let Ok(page) = usize::try_from(page) {
+                        page_entry_clicked(&ui, &mut state, page);
+                    }
+                }
+            }
+        }
+    });
+
+    ui.on_link_clicked({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |side, index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    if let (Ok(side), Ok(index)) = (usize::try_from(side), usize::try_from(index)) {
+                        link_clicked(&ui, &mut state, side, index);
+                    }
                 }
             }
         }

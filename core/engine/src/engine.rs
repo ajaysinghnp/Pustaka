@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use pustaka_contract::{
     DocumentEngine, DocumentHandle, DocumentInfo, DocumentSource, OutlineItem, PageIndex, PageInfo,
-    PageText, PustakaError, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
+    PageLink, PageText, PustakaError, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
 };
 
 use crate::backend::{BackendDocumentId, PdfBackend};
@@ -78,6 +78,15 @@ impl<B: PdfBackend> DocumentEngine for PustakaEngine<B> {
     fn outline(&self, handle: DocumentHandle) -> Result<Vec<OutlineItem>, PustakaError> {
         let document = self.backend_document(handle)?;
         self.backend.outline(document)
+    }
+
+    fn page_links(
+        &self,
+        handle: DocumentHandle,
+        page_index: PageIndex,
+    ) -> Result<Vec<PageLink>, PustakaError> {
+        let document = self.backend_document(handle)?;
+        self.backend.page_links(document, page_index)
     }
 
     fn search(

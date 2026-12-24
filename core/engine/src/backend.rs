@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 
 use pustaka_contract::{
-    DocumentInfo, DocumentSource, OutlineItem, PageIndex, PageInfo, PageText, PustakaError,
-    RenderRequest, RenderedPage, SearchMatch, SearchOptions,
+    DocumentInfo, DocumentSource, OutlineItem, PageIndex, PageInfo, PageLink, PageText,
+    PustakaError, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
 };
 
 /// Backend document identifier, scoped to one backend instance.
@@ -34,6 +34,12 @@ pub trait PdfBackend {
     ) -> Result<PageInfo, PustakaError>;
 
     fn outline(&self, document: BackendDocumentId) -> Result<Vec<OutlineItem>, PustakaError>;
+
+    fn page_links(
+        &self,
+        document: BackendDocumentId,
+        page_index: PageIndex,
+    ) -> Result<Vec<PageLink>, PustakaError>;
 
     fn search(
         &self,
@@ -147,6 +153,21 @@ impl PdfBackend for DemoBackend {
     }
 
     fn outline(&self, _document: BackendDocumentId) -> Result<Vec<OutlineItem>, PustakaError> {
+        Ok(Vec::new())
+    }
+
+    fn page_links(
+        &self,
+        document: BackendDocumentId,
+        page_index: PageIndex,
+    ) -> Result<Vec<PageLink>, PustakaError> {
+        let page_count = self.pages(document)?;
+        if page_index >= page_count {
+            return Err(PustakaError::PageOutOfRange {
+                page_index,
+                page_count,
+            });
+        }
         Ok(Vec::new())
     }
 
