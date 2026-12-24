@@ -134,8 +134,11 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   with accent-blue hover, separators) with actions to rotate the clicked page
   left/right, set or recolor highlight color, remove the clicked highlight,
   clear highlights on that page, clear all document highlights, add/edit/delete
-  a comment at that point, Add text here…, clear drawings/text on that page or
-  in the document, copy the page image, and export the page as PNG.
+  a comment at that point, edit/delete a selected text note, Add text here…,
+  clear drawings/text on that page or in the document, copy the page image, and
+  export the page as PNG. The menu stays open even when nothing is selected or
+  the hover-armed Select tool crosses off the page to reach it, and dismisses
+  on an outside click, Esc, or an explicit action.
 - Hover tooltips: every toolbar icon, tool tile, highlight swatch, pane
   toggle, and comment pin shows a tooltip on hover (tool tiles show the tool
   description, comment pins show a preview of the comment text). Tooltips sit
@@ -151,18 +154,21 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   Done. Strokes follow per-page rotation, render as rounded `Path` strokes
   above the page, and persist per document in `strokes.txt`.
 - Text over the PDF: the Text tool (toolbar, Edit menu, presentation bar)
-  places a text box at a clicked page point (or right-click > Add text here…),
-  opening a multiline editor dialog with Save/Cancel/Delete. Existing text
-  boxes open the editor on click. Text uses the ink color/size options, follows
-  page rotation, and persists per document in `text-annotations.txt`.
-  **Edit** and the page context menu can clear drawings/text on the current
-  page or the whole document.
-- Presentation mode: `F5`, View menu, or Settings starts a clean fullscreen
-  stage with toolbar, search, comments, status, and welcome chrome hidden.
-  A bottom control bar offers previous/next, page label, Show/Hide annotations
-  (saved highlights, comments, drawings, and text), Draw/Text tool toggles,
-  and Exit. Existing keyboard navigation keeps working; `Esc` or `F5` exits
-  and restores the prior fullscreen state.
+  places text at a clicked page point (or right-click > Add text here…),
+  opening a multiline editor dialog with Save/Cancel/Delete. Text is rendered
+  borderless and auto-fit to its content (no fixed box). Clicking a text note
+  selects it and dragging moves it with a local preview until release (then
+  saved); the page context menu on the note offers Edit/Delete. Text uses the
+  ink color/size options, follows page rotation, and persists per document in
+  `text-annotations.txt`. **Edit** and the page context menu can clear
+  drawings/text on the current page or the whole document.
+- Presentation mode: `F5`, View menu, Settings, or the toolbar presentation
+  button starts a clean fullscreen stage with toolbar, search, comments,
+  status, and welcome chrome hidden. A bottom control bar offers
+  previous/next, page label, Show/Hide annotations (saved highlights, comments,
+  drawings, and text), Draw/Text tool toggles, Clear page annotations,
+  Undo/Redo, and Exit. Existing keyboard navigation keeps working; `Esc` or
+  `F5` exits and restores the prior fullscreen state.
 - Page image copy/export: **Edit > Copy Page Image** copies the rendered
   current page to the clipboard; **File > Export Page as PNG…** and the page
   context menu export the current/clicked page through a native save dialog as
@@ -180,15 +186,21 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   opening a file dialog. Tools behave like tabs: selecting the active tool
   keeps it selected.
 - Toolbar order: open, home, select, highlight, search, rotate, bookmark,
-  comment tool, zoom in/out + fit, print, fullscreen, page navigation, sound,
-  comments pane, dock position, about. Prev/Next stay enabled during flip
-  animations: rapid navigation queues flips that chain without gaps.
+  comment, draw, text, undo, redo, zoom in/out + fit, print, presentation,
+  fullscreen, PDF covers, page navigation, sound, comments pane, dock position,
+  about. Prev/Next stay enabled during flip animations: rapid navigation queues
+  flips that chain without gaps.
 - Hover Select tool: hovering the page block arms Select in reading mode and
-  leaving disarms it, except while text is selected so the floating
-  Copy/Highlight bar stays reachable across the gap outside the page. The
-  corner/edge flip trigger zones stay above the selection surface, so they
-  keep their hover fold/lift preview and click-to-flip behavior while Select
-  or Highlight is armed.
+  leaving disarms it, except while text is selected or the page context menu is
+  open so the floating bar and menu stay reachable across the gap outside the
+  page. The corner/edge flip trigger zones stay above the selection surface, so
+  they keep their hover fold/lift preview and click-to-flip behavior while
+  Select or Highlight is armed.
+- Annotation undo/redo: drawings, text notes (add/edit/drag/delete/clear), and
+  highlights (apply/recolor/remove/clear) keep a 100-step undo/redo history per
+  document. **Edit > Undo/Redo**, toolbar buttons, and Ctrl/Cmd+Z,
+  Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y are available; undo/redo buttons also appear
+  in the selection floating bar, ink/text bar, and presentation bar.
 - Print dialog: Print / Ctrl/Cmd+P opens an in-app cross-OS preview dialog
   with prev/next page stepping and All pages / Current page / Custom range
   options, then sends the job to the system default printer (CUPS lp with
@@ -197,11 +209,11 @@ We are not cloning DearFlip; we are using it as the experience benchmark for a n
   context menu toggles a ribbon bookmark on the current/clicked page,
   rendered as a notched ribbon hanging from the top edge and persisted per
   document in `bookmarks.txt`.
-- Edit menu: Cut (copy selection + clear it; PDF content is read-only),
-  Copy, Paste PDF Path (opens the PDF whose path is on the clipboard), Copy
-  Page Text, Copy Page Image, Draw on Page / Add Text to Page, and Clear
-  Drawings & Text on This Page / Clear All Drawings & Text mirror the
-  Ctrl/Cmd+X/C/V shortcuts. **File** also offers Export Page as PNG….
+- Edit menu: Undo/Redo, Find in Document, Cut (copy selection + clear it; PDF
+  content is read-only), Copy, Paste PDF Path (opens the PDF whose path is on
+  the clipboard), Copy Page Text, Copy Page Image, Draw on Page / Add Text to
+  Page, and Clear Drawings & Text on This Page / Clear All Drawings & Text
+  mirror the Ctrl/Cmd+X/C/V shortcuts. **File** also offers Export Page as PNG….
 - Settings page: the **Settings** menu (Ctrl/Cmd+,) opens a tabbed settings
   page (General: toolbar position, compact tools pane, PDF first/last pages as
   covers, start/exit presentation; Sound: mute + volume; Animation: fast flips;

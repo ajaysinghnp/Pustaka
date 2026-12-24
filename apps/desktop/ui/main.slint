@@ -908,7 +908,9 @@ component CoverPlate inherits Rectangle {
 
     clip: true;
     border-radius: 6px;
-    background: @linear-gradient(145deg, #533024 0%, #3a2019 40%, #281410 74%, #3b211b 100%);
+    background: root.show-cover-page
+        ? #f7f4ee
+        : @linear-gradient(145deg, #533024 0%, #3a2019 40%, #281410 74%, #3b211b 100%);
 
     if root.show-cover-page : Image {
         x: 0px;
@@ -920,7 +922,7 @@ component CoverPlate inherits Rectangle {
     }
 
     // Soft spine-side falloff.
-    Rectangle {
+    if !root.show-cover-page : Rectangle {
         x: 0px;
         y: 0px;
         width: 100%;
@@ -931,7 +933,7 @@ component CoverPlate inherits Rectangle {
     }
 
     // Tooled border rules.
-    Rectangle {
+    if !root.show-cover-page : Rectangle {
         x: 9px;
         y: 9px;
         width: parent.width - 18px;
@@ -942,7 +944,7 @@ component CoverPlate inherits Rectangle {
         background: transparent;
     }
 
-    Rectangle {
+    if !root.show-cover-page : Rectangle {
         x: 15px;
         y: 15px;
         width: parent.width - 30px;
@@ -954,17 +956,17 @@ component CoverPlate inherits Rectangle {
     }
 
     // Corner tooling accents.
-    Rectangle { x: 22px; y: 22px; width: 14px; height: 1px; background: #c9a45c66; }
-    Rectangle { x: 22px; y: 22px; width: 1px; height: 14px; background: #c9a45c66; }
-    Rectangle { x: parent.width - 36px; y: 22px; width: 14px; height: 1px; background: #c9a45c66; }
-    Rectangle { x: parent.width - 23px; y: 22px; width: 1px; height: 14px; background: #c9a45c66; }
-    Rectangle { x: 22px; y: parent.height - 23px; width: 14px; height: 1px; background: #c9a45c66; }
-    Rectangle { x: 22px; y: parent.height - 36px; width: 1px; height: 14px; background: #c9a45c66; }
-    Rectangle { x: parent.width - 36px; y: parent.height - 23px; width: 14px; height: 1px; background: #c9a45c66; }
-    Rectangle { x: parent.width - 23px; y: parent.height - 36px; width: 1px; height: 14px; background: #c9a45c66; }
+    if !root.show-cover-page : Rectangle { x: 22px; y: 22px; width: 14px; height: 1px; background: #c9a45c66; }
+    if !root.show-cover-page : Rectangle { x: 22px; y: 22px; width: 1px; height: 14px; background: #c9a45c66; }
+    if !root.show-cover-page : Rectangle { x: parent.width - 36px; y: 22px; width: 14px; height: 1px; background: #c9a45c66; }
+    if !root.show-cover-page : Rectangle { x: parent.width - 23px; y: 22px; width: 1px; height: 14px; background: #c9a45c66; }
+    if !root.show-cover-page : Rectangle { x: 22px; y: parent.height - 23px; width: 14px; height: 1px; background: #c9a45c66; }
+    if !root.show-cover-page : Rectangle { x: 22px; y: parent.height - 36px; width: 1px; height: 14px; background: #c9a45c66; }
+    if !root.show-cover-page : Rectangle { x: parent.width - 36px; y: parent.height - 23px; width: 14px; height: 1px; background: #c9a45c66; }
+    if !root.show-cover-page : Rectangle { x: parent.width - 23px; y: parent.height - 36px; width: 1px; height: 14px; background: #c9a45c66; }
 
     // Gentle directional sheen; back cover is slightly deeper.
-    Rectangle {
+    if !root.show-cover-page : Rectangle {
         x: 0px;
         y: 0px;
         width: 100%;
@@ -1134,19 +1136,23 @@ component ClosedHardcover inherits Rectangle {
         };
         transform-scale-x: root.plane-cos;
         transform-scale-y: root.plane-scale-y;
-        background: @linear-gradient(145deg, #4b2b22 0%, #351d18 38%, #24120f 72%, #3b211b 100%);
+        // When a PDF page is the cover, extend the page color to the full board
+        // so no brown leather rim peeks through; keep the hardcover structure.
+        background: root.pdf-cover
+            ? #f7f4ee
+            : @linear-gradient(145deg, #4b2b22 0%, #351d18 38%, #24120f 72%, #3b211b 100%);
         border-width: 1.5px;
-        border-color: #6e4a36;
+        border-color: root.pdf-cover ? #8a7a63 : #6e4a36;
         drop-shadow-color: #000000c0;
         drop-shadow-blur: 24px + root.plane-sin * 20px;
         drop-shadow-offset-y: 12px + root.plane-sin * 9px;
         drop-shadow-offset-x: root.spine-right ? -root.plane-sin * 16px : root.plane-sin * 16px;
 
         if root.pdf-cover : Image {
-            x: root.art-x;
-            y: root.art-y;
-            width: root.art-width;
-            height: root.art-height;
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
             source: root.cover-image;
             image-fit: fill;
         }
@@ -1158,7 +1164,7 @@ component ClosedHardcover inherits Rectangle {
             height: 100%;
             background: transparent;
 
-            Rectangle {
+            if !root.pdf-cover : Rectangle {
                 x: 7px;
                 y: 7px;
                 width: root.width - 14px;
@@ -1169,7 +1175,7 @@ component ClosedHardcover inherits Rectangle {
                 background: transparent;
             }
 
-            Rectangle {
+            if !root.pdf-cover : Rectangle {
                 x: 15px;
                 y: 15px;
                 width: root.width - 30px;
@@ -2028,12 +2034,22 @@ export component MainWindow inherits Window {
     in-out property <bool> has-right-page: false;
     in-out property <bool> has-any-highlights: false;
     in-out property <bool> has-any-annotations: false;
+    in-out property <bool> can-undo: false;
+    in-out property <bool> can-redo: false;
 
     // Freehand ink and free text annotations over pages.
     in-out property <[StrokeItem]> left-strokes;
     in-out property <[StrokeItem]> right-strokes;
     in-out property <[TextNoteItem]> left-text-notes;
     in-out property <[TextNoteItem]> right-text-notes;
+    in-out property <int> selected-text-note: -1;
+    // Transient drag preview for a text note. Updating local offsets keeps the
+    // note's TouchArea alive (and its pointer grab intact) until release.
+    in-out property <int> dragging-text-note: -1;
+    in-out property <length> text-note-drag-offset-x: 0px;
+    in-out property <length> text-note-drag-offset-y: 0px;
+    in-out property <length> text-note-drag-start-x: 0px;
+    in-out property <length> text-note-drag-start-y: 0px;
     in-out property <int> ink-color: 0;
     in-out property <int> ink-width: 1;
     in-out property <bool> text-editor-open: false;
@@ -2066,6 +2082,8 @@ export component MainWindow inherits Window {
     in-out property <int> context-highlight-color: 0;
     in-out property <bool> context-has-comment: false;
     in-out property <string> context-comment-preview: "";
+    in-out property <bool> context-has-text-note: false;
+    in-out property <string> context-text-note-preview: "";
     in-out property <bool> context-has-page-highlights: false;
     in-out property <bool> context-has-any-highlights: false;
     in-out property <bool> context-has-page-annotations: false;
@@ -2213,6 +2231,8 @@ export component MainWindow inherits Window {
     callback context-copy-page-image();
     callback context-export-page-image();
     callback context-add-text();
+    callback context-edit-text-note();
+    callback context-delete-text-note();
     callback context-clear-page-annotations();
     callback context-clear-all-annotations();
     callback drawing-begin(int, float, float);
@@ -2222,9 +2242,15 @@ export component MainWindow inherits Window {
     callback ink-width-changed(int);
     callback clear-page-annotations();
     callback clear-all-annotations();
+    callback undo-annotations();
+    callback redo-annotations();
     callback text-place(int, float, float);
     callback text-note-edit(int);
     callback text-note-delete(int);
+    callback text-note-select(int);
+    callback text-note-drag(int, float, float);
+    callback text-note-drag-end();
+    callback text-note-context(int, length, length);
     callback text-editor-save(string);
     callback text-editor-cancel();
     callback text-editor-delete();
@@ -2313,6 +2339,19 @@ export component MainWindow inherits Window {
         Menu {
             title: "Edit";
             MenuItem {
+                title: "Undo";
+                shortcut: @keys(Control + Z);
+                enabled: !root.welcome && root.can-undo;
+                activated => { root.undo-annotations(); keys.focus(); }
+            }
+            MenuItem {
+                title: "Redo";
+                shortcut: @keys(Control + Shift + Z);
+                enabled: !root.welcome && root.can-redo;
+                activated => { root.redo-annotations(); keys.focus(); }
+            }
+            MenuSeparator { }
+            MenuItem {
                 title: "Find in Document…";
                 shortcut: @keys(Control + F);
                 enabled: !root.welcome;
@@ -2348,6 +2387,7 @@ export component MainWindow inherits Window {
                 shortcut: @keys(Control + V);
                 activated => { root.paste-pdf-path(); keys.focus(); }
             }
+            MenuSeparator { }
             MenuItem {
                 title: "Copy Page Text";
                 enabled: !root.welcome;
@@ -2664,6 +2704,24 @@ export component MainWindow inherits Window {
                 return accept;
             }
             if (root.print-open) {
+                return accept;
+            }
+            if ((event.text == "z" || event.text == "Z") && (event.modifiers.control || event.modifiers.meta)) {
+                if (!root.text-editor-open && !root.comment-editor-open) {
+                    if (event.modifiers.shift) {
+                        if (root.can-redo && !root.welcome) {
+                            root.redo-annotations();
+                        }
+                    } else if (root.can-undo && !root.welcome) {
+                        root.undo-annotations();
+                    }
+                }
+                return accept;
+            }
+            if ((event.text == "y" || event.text == "Y") && (event.modifiers.control || event.modifiers.meta)) {
+                if (root.can-redo && !root.welcome && !root.text-editor-open && !root.comment-editor-open) {
+                    root.redo-annotations();
+                }
                 return accept;
             }
             if ((event.text == "c" || event.text == "C") && event.modifiers.control) {
@@ -4180,6 +4238,7 @@ export component MainWindow inherits Window {
                             height: page.height;
                             viewbox-width: 1000;
                             viewbox-height: 1000;
+                            fit: fill;
                             commands: s.commands;
                             fill: transparent;
                             stroke: s.kind == 0 ? #202634 : (s.kind == 1 ? #d64545 : (s.kind == 2 ? #2f6fed : #2e9b5c));
@@ -4200,6 +4259,7 @@ export component MainWindow inherits Window {
                                 height: page.height;
                                 viewbox-width: 1000;
                                 viewbox-height: 1000;
+                                fit: fill;
                                 commands: s.commands;
                                 fill: transparent;
                                 stroke: s.kind == 0 ? #202634 : (s.kind == 1 ? #d64545 : (s.kind == 2 ? #2f6fed : #2e9b5c));
@@ -4212,44 +4272,63 @@ export component MainWindow inherits Window {
                         }
 
                         for n[i] in root.left-text-notes : Rectangle {
-                            x: min(max(0px, page.unit-width - 60px), max(0px, page.unit-width * n.x));
-                            y: min(max(0px, page.height - 30px), max(0px, page.height * n.y));
-                            width: max(54px, min(page.unit-width * 0.36, 240px));
-                            height: max(26px, min(page.height * 0.2, 128px));
-                            border-radius: 4px;
-                            background: #fffbe8d8;
-                            border-width: 1px;
-                            border-color: #b9ab7a99;
-                            clip: true;
+                            property <length> note-max-width: max(72px, min(page.unit-width * 0.38, 280px));
+                            property <length> note-x: min(max(0px, page.unit-width - 24px), max(0px, page.unit-width * n.x));
+                            property <length> note-y: min(max(0px, page.height - 18px), max(0px, page.height * n.y));
+                            property <length> preview-x: root.dragging-text-note == n.index ? root.text-note-drag-offset-x : 0px;
+                            property <length> preview-y: root.dragging-text-note == n.index ? root.text-note-drag-offset-y : 0px;
+                            x: min(max(0px, page.unit-width - 24px), max(0px, self.note-x + self.preview-x));
+                            y: min(max(0px, page.height - 18px), max(0px, self.note-y + self.preview-y));
+                            width: self.note-max-width;
+                            height: max(18px, left-note-text.preferred-height + 6px);
+                            border-radius: 3px;
+                            background: root.selected-text-note == n.index ? #6f9bd412 : transparent;
+                            border-width: root.selected-text-note == n.index ? 1px : 0px;
+                            border-color: #6f9bd488;
 
-                            Text {
-                                x: 5px;
+                            left-note-text := Text {
+                                x: 4px;
                                 y: 3px;
-                                width: parent.width - 10px;
-                                height: parent.height - 6px;
+                                width: parent.width - 8px;
                                 text: n.text;
                                 color: n.kind == 0 ? #202634 : (n.kind == 1 ? #b52f2f : (n.kind == 2 ? #2453b8 : #237a47));
                                 font-size: max(10px, min(40px, n.size * page.height));
                                 wrap: word-wrap;
-                                max-lines: 4;
-                                overflow: elide;
                             }
 
                             if root.tool-mode != 4 : TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.text-note-edit(n.index); }
+                                mouse-cursor: root.selected-text-note == n.index ? (self.pressed ? grabbing : grab) : pointer;
                                 pointer-event(event) => {
                                     if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
-                                        root.open-context-from-pointer(
+                                        root.text-note-context(
+                                            n.index,
                                             self.absolute-position.x + self.mouse-x,
                                             self.absolute-position.y + self.mouse-y
                                         );
+                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                        root.text-note-select(n.index);
+                                        root.dragging-text-note = n.index;
+                                        root.text-note-drag-offset-x = 0px;
+                                        root.text-note-drag-offset-y = 0px;
+                                        root.text-note-drag-start-x = self.absolute-position.x + self.mouse-x;
+                                        root.text-note-drag-start-y = self.absolute-position.y + self.mouse-y;
+                                    } else if (event.kind == PointerEventKind.move && self.pressed && root.selected-text-note == n.index) {
+                                        let pointer-x = self.absolute-position.x + self.mouse-x;
+                                        let pointer-y = self.absolute-position.y + self.mouse-y;
+                                        root.text-note-drag-offset-x = pointer-x - root.text-note-drag-start-x;
+                                        root.text-note-drag-offset-y = pointer-y - root.text-note-drag-start-y;
+                                        root.text-note-drag(
+                                            n.index,
+                                            (min(max(0px, page.unit-width - 24px), max(0px, page.unit-width * n.x)) + root.text-note-drag-offset-x) / max(1px, page.unit-width),
+                                            (min(max(0px, page.height - 18px), max(0px, page.height * n.y)) + root.text-note-drag-offset-y) / max(1px, page.height)
+                                        );
+                                    } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.selected-text-note == n.index) {
+                                        root.dragging-text-note = -1;
+                                        root.text-note-drag-offset-x = 0px;
+                                        root.text-note-drag-offset-y = 0px;
+                                        root.text-note-drag-end();
                                     }
                                 }
-                            }
-
-                            Tooltip {
-                                text: @markdown("\{n.text}");
                             }
                         }
 
@@ -4257,44 +4336,63 @@ export component MainWindow inherits Window {
                             background: transparent;
 
                             for n[i] in root.right-text-notes : Rectangle {
-                                x: page.spine-x + min(max(0px, page.right-width - 60px), max(0px, page.right-width * n.x));
-                                y: min(max(0px, page.height - 30px), max(0px, page.height * n.y));
-                                width: max(54px, min(page.right-width * 0.36, 240px));
-                                height: max(26px, min(page.height * 0.2, 128px));
-                                border-radius: 4px;
-                                background: #fffbe8d8;
-                                border-width: 1px;
-                                border-color: #b9ab7a99;
-                                clip: true;
+                                property <length> note-max-width: max(72px, min(page.right-width * 0.38, 280px));
+                                property <length> note-x: min(max(0px, page.right-width - 24px), max(0px, page.right-width * n.x));
+                                property <length> note-y: min(max(0px, page.height - 18px), max(0px, page.height * n.y));
+                                property <length> preview-x: root.dragging-text-note == n.index ? root.text-note-drag-offset-x : 0px;
+                                property <length> preview-y: root.dragging-text-note == n.index ? root.text-note-drag-offset-y : 0px;
+                                x: page.spine-x + min(max(0px, page.right-width - 24px), max(0px, self.note-x + self.preview-x));
+                                y: min(max(0px, page.height - 18px), max(0px, self.note-y + self.preview-y));
+                                width: self.note-max-width;
+                                height: max(18px, right-note-text.preferred-height + 6px);
+                                border-radius: 3px;
+                                background: root.selected-text-note == n.index ? #6f9bd412 : transparent;
+                                border-width: root.selected-text-note == n.index ? 1px : 0px;
+                                border-color: #6f9bd488;
 
-                                Text {
-                                    x: 5px;
+                                right-note-text := Text {
+                                    x: 4px;
                                     y: 3px;
-                                    width: parent.width - 10px;
-                                    height: parent.height - 6px;
+                                    width: parent.width - 8px;
                                     text: n.text;
                                     color: n.kind == 0 ? #202634 : (n.kind == 1 ? #b52f2f : (n.kind == 2 ? #2453b8 : #237a47));
                                     font-size: max(10px, min(40px, n.size * page.height));
                                     wrap: word-wrap;
-                                    max-lines: 4;
-                                    overflow: elide;
                                 }
 
                                 if root.tool-mode != 4 : TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.text-note-edit(n.index); }
+                                    mouse-cursor: root.selected-text-note == n.index ? (self.pressed ? grabbing : grab) : pointer;
                                     pointer-event(event) => {
                                         if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
-                                            root.open-context-from-pointer(
+                                            root.text-note-context(
+                                                n.index,
                                                 self.absolute-position.x + self.mouse-x,
                                                 self.absolute-position.y + self.mouse-y
                                             );
+                                        } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                            root.text-note-select(n.index);
+                                            root.dragging-text-note = n.index;
+                                            root.text-note-drag-offset-x = 0px;
+                                            root.text-note-drag-offset-y = 0px;
+                                            root.text-note-drag-start-x = self.absolute-position.x + self.mouse-x;
+                                            root.text-note-drag-start-y = self.absolute-position.y + self.mouse-y;
+                                        } else if (event.kind == PointerEventKind.move && self.pressed && root.selected-text-note == n.index) {
+                                            let pointer-x = self.absolute-position.x + self.mouse-x;
+                                            let pointer-y = self.absolute-position.y + self.mouse-y;
+                                            root.text-note-drag-offset-x = pointer-x - root.text-note-drag-start-x;
+                                            root.text-note-drag-offset-y = pointer-y - root.text-note-drag-start-y;
+                                            root.text-note-drag(
+                                                n.index,
+                                                (min(max(0px, page.right-width - 24px), max(0px, page.right-width * n.x)) + root.text-note-drag-offset-x) / max(1px, page.right-width),
+                                                (min(max(0px, page.height - 18px), max(0px, page.height * n.y)) + root.text-note-drag-offset-y) / max(1px, page.height)
+                                            );
+                                        } else if ((event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.selected-text-note == n.index) {
+                                            root.dragging-text-note = -1;
+                                            root.text-note-drag-offset-x = 0px;
+                                            root.text-note-drag-offset-y = 0px;
+                                            root.text-note-drag-end();
                                         }
                                     }
-                                }
-
-                                Tooltip {
-                                    text: @markdown("\{n.text}");
                                 }
                             }
                         }
@@ -4438,11 +4536,12 @@ export component MainWindow inherits Window {
                 }
 
                 // Floating text-selection actions: copy, highlight, color
-                // swatches, and clear. Appears while a selection is active.
+                // swatches, clear, and annotation undo/redo. Appears while a
+                // selection is active.
                 if root.selection-active && !root.welcome && !root.flipping : Rectangle {
                     x: (parent.width - self.width) / 2;
                     y: 14px;
-                    width: 392px;
+                    width: 500px;
                     height: 40px;
                     border-radius: 10px;
                     background: #171d26f2;
@@ -4541,6 +4640,28 @@ export component MainWindow inherits Window {
                             width: 54px;
                             height: 28px;
                             clicked => { root.clear-selection(); }
+                        }
+
+                        Rectangle {
+                            width: 1px;
+                            height: 20px;
+                            background: #344052;
+                        }
+
+                        ToolButton {
+                            text: "Undo";
+                            width: 48px;
+                            height: 28px;
+                            enabled: root.can-undo;
+                            clicked => { root.undo-annotations(); }
+                        }
+
+                        ToolButton {
+                            text: "Redo";
+                            width: 48px;
+                            height: 28px;
+                            enabled: root.can-redo;
+                            clicked => { root.redo-annotations(); }
                         }
                     }
                 }
@@ -4851,6 +4972,28 @@ export component MainWindow inherits Window {
                                 keys.focus();
                             }
                         }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M9 7 L4 12 L9 17 M4 12 H14 Q19 12 19 17";
+                            tip: "Undo annotation change (Ctrl/Cmd+Z)";
+                            enabled: !root.welcome && root.can-undo;
+                            clicked => {
+                                root.undo-annotations();
+                                keys.focus();
+                            }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M15 7 L20 12 L15 17 M20 12 H10 Q5 12 5 17";
+                            tip: "Redo annotation change (Ctrl/Cmd+Shift+Z)";
+                            enabled: !root.welcome && root.can-redo;
+                            clicked => {
+                                root.redo-annotations();
+                                keys.focus();
+                            }
+                        }
                     }
 
                     // Zoom controls + fit.
@@ -4904,12 +5047,38 @@ export component MainWindow inherits Window {
 
                         IconButton {
                             vertical: toolbar.vertical;
+                            icon: "M3 4 L21 4 L21 16 L3 16 Z M8 20 L16 20 M12 16 L12 20";
+                            tip: root.presentation-mode ? "Exit presentation mode (F5)" : "Start presentation mode (F5)";
+                            active: root.presentation-mode;
+                            enabled: !root.welcome;
+                            clicked => {
+                                root.toggle-presentation();
+                                keys.focus();
+                            }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
                             icon: root.is-fullscreen
                                 ? "M9 4 L9 9 L4 9 M15 4 L15 9 L20 9 M20 15 L15 15 L15 20 M4 15 L9 15 L9 20"
                                 : "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15";
                             tip: root.is-fullscreen ? "Exit fullscreen (F / F11)" : "Fullscreen (F / F11)";
                             active: root.is-fullscreen;
                             clicked => { root.toggle-fullscreen(); }
+                        }
+
+                        IconButton {
+                            vertical: toolbar.vertical;
+                            icon: "M5 3 L18 3 L18 21 L5 21 Q3 21 3 19 L3 5 Q3 3 5 3 Z M7 3 L7 21 M9 7 L15 7";
+                            tip: root.cover-pages-from-pdf
+                                ? "PDF pages used as covers (on) · click to use synthetic covers"
+                                : "Use PDF first/last pages as hardcovers";
+                            active: root.cover-pages-from-pdf;
+                            enabled: !root.welcome;
+                            clicked => {
+                                root.toggle-pdf-covers();
+                                keys.focus();
+                            }
                         }
 
                         // Page navigation (after fullscreen, per the toolbar
@@ -6886,7 +7055,7 @@ export component MainWindow inherits Window {
             if (root.tool-mode == 4 || root.tool-mode == 5) && !root.welcome && !root.settings-open && !root.print-open && !root.show-about && !root.text-editor-open && !root.comment-editor-open : Rectangle {
                 x: max(8px, (parent.width - self.width) / 2);
                 y: root.presentation-mode ? 12px : (root.toolbar-position == 0 ? 64px : 12px);
-                width: min(parent.width - 16px, root.tool-mode == 5 ? 432px : 404px);
+                width: min(parent.width - 16px, root.tool-mode == 5 ? 560px : 548px);
                 height: 42px;
                 border-radius: 10px;
                 background: #161b24ee;
@@ -7006,6 +7175,34 @@ export component MainWindow inherits Window {
                             keys.focus();
                         }
                     }
+
+                    Rectangle {
+                        width: 1px;
+                        height: 20px;
+                        background: #344052;
+                    }
+
+                    ToolButton {
+                        text: "Undo";
+                        width: 50px;
+                        height: 28px;
+                        enabled: root.can-undo;
+                        clicked => {
+                            root.undo-annotations();
+                            keys.focus();
+                        }
+                    }
+
+                    ToolButton {
+                        text: "Redo";
+                        width: 50px;
+                        height: 28px;
+                        enabled: root.can-redo;
+                        clicked => {
+                            root.redo-annotations();
+                            keys.focus();
+                        }
+                    }
                 }
             }
 
@@ -7014,7 +7211,7 @@ export component MainWindow inherits Window {
             if root.presentation-mode && !root.welcome && !root.text-editor-open && !root.comment-editor-open : Rectangle {
                 x: max(8px, (parent.width - self.width) / 2);
                 y: parent.height - self.height - 14px;
-                width: min(parent.width - 16px, 666px);
+                width: min(parent.width - 16px, 792px);
                 height: 46px;
                 border-radius: 12px;
                 background: #161b24ee;
@@ -7091,6 +7288,45 @@ export component MainWindow inherits Window {
                         primary: root.tool-mode == 5;
                         clicked => {
                             root.set-tool(root.tool-mode == 5 ? 0 : 5);
+                            keys.focus();
+                        }
+                    }
+
+                    ToolButton {
+                        text: "Clear";
+                        width: 58px;
+                        height: 30px;
+                        enabled: root.has-any-annotations;
+                        clicked => {
+                            root.clear-page-annotations();
+                            keys.focus();
+                        }
+                    }
+
+                    Rectangle {
+                        width: 1px;
+                        height: 22px;
+                        background: #344052;
+                    }
+
+                    ToolButton {
+                        text: "Undo";
+                        width: 50px;
+                        height: 30px;
+                        enabled: root.can-undo;
+                        clicked => {
+                            root.undo-annotations();
+                            keys.focus();
+                        }
+                    }
+
+                    ToolButton {
+                        text: "Redo";
+                        width: 50px;
+                        height: 30px;
+                        enabled: root.can-redo;
+                        clicked => {
+                            root.redo-annotations();
                             keys.focus();
                         }
                     }
@@ -7333,6 +7569,41 @@ export component MainWindow inherits Window {
                         Rectangle {
                             height: 1px;
                             background: #ffffff1f;
+                        }
+
+                        if root.context-has-text-note : Rectangle {
+                            height: 40px;
+                            border-radius: 6px;
+                            background: #ffffff10;
+
+                            Text {
+                                x: 10px;
+                                y: 6px;
+                                width: parent.width - 20px;
+                                height: parent.height - 12px;
+                                text: root.context-text-note-preview;
+                                color: #f2f2f5cc;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                                max-lines: 2;
+                                overflow: elide;
+                            }
+                        }
+
+                        if root.context-has-text-note : ContextMenuRow {
+                            text: "Edit text note";
+                            clicked => {
+                                root.context-edit-text-note();
+                                keys.focus();
+                            }
+                        }
+
+                        if root.context-has-text-note : ContextMenuRow {
+                            text: "Delete text note";
+                            clicked => {
+                                root.context-delete-text-note();
+                                keys.focus();
+                            }
                         }
 
                         ContextMenuRow {

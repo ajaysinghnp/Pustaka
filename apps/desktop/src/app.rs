@@ -305,6 +305,14 @@ enum TextEditorTarget {
     },
 }
 
+#[derive(Clone, Debug)]
+struct AnnotationSnapshot {
+    strokes: Vec<PageStroke>,
+    text_notes: Vec<PageTextAnnotation>,
+    highlights: Vec<TextHighlight>,
+    next_text_note_id: u64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ContextMenuState {
     side: usize,
@@ -314,6 +322,7 @@ struct ContextMenuState {
     anchor_y: f32,
     highlight: Option<usize>,
     comment: Option<usize>,
+    text_note: Option<usize>,
     bookmarked: bool,
     menu_x: f32,
     menu_y: f32,
@@ -338,6 +347,10 @@ pub struct AppState {
     strokes: Vec<PageStroke>,
     text_notes: Vec<PageTextAnnotation>,
     next_text_note_id: u64,
+    selected_text_note: Option<usize>,
+    text_note_drag: Option<usize>,
+    undo_stack: Vec<AnnotationSnapshot>,
+    redo_stack: Vec<AnnotationSnapshot>,
     drawing: Option<PageStroke>,
     ink_color: InkColor,
     ink_width_index: i32,
@@ -530,6 +543,10 @@ impl AppState {
             strokes: Vec::new(),
             text_notes: Vec::new(),
             next_text_note_id: 1,
+            selected_text_note: None,
+            text_note_drag: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
             drawing: None,
             ink_color: InkColor::Ink,
             ink_width_index: 1,
@@ -1235,6 +1252,20 @@ fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
     ui.set_highlight_color(highlight_kind(state.highlight_color));
     ui.set_has_any_highlights(!state.highlights.is_empty());
     ui.set_has_any_annotations(!state.strokes.is_empty() || !state.text_notes.is_empty());
+    ui.set_can_undo(!state.undo_stack.is_empty());
+    ui.set_can_redo(!state.redo_stack.is_empty());
+    if state
+        .selected_text_note
+        .is_some_and(|index| index >= state.text_notes.len())
+    {
+        state.selected_text_note = None;
+    }
+    ui.set_selected_text_note(
+        state
+            .selected_text_note
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1),
+    );
     ui.set_selection_active(
         state
             .selection
@@ -1456,10 +1487,15 @@ fn push_context_menu(ui: &MainWindow, state: &AppState) {
         .and_then(|index| state.highlights.get(index))
         .map(|highlight| highlight_kind(highlight.color))
         .unwrap_or_else(|| highlight_kind(state.highlight_color));
-    let (has_comment, comment_preview) = context
+    let (has_comment, comment_preview_text) = context
         .comment
         .and_then(|index| state.comments.get(index))
         .map(|comment| (true, comment_preview(&comment.text)))
+        .unwrap_or((false, String::new()));
+    let (has_text_note, text_note_preview_text) = context
+        .text_note
+        .and_then(|index| state.text_notes.get(index))
+        .map(|note| (true, comment_preview(&note.text)))
         .unwrap_or((false, String::new()));
 
     ui.set_context_menu_open(true);
@@ -1471,7 +1507,9 @@ fn push_context_menu(ui: &MainWindow, state: &AppState) {
     ui.set_context_highlight_color(highlight_color);
     ui.set_context_bookmarked(context.bookmarked);
     ui.set_context_has_comment(has_comment);
-    ui.set_context_comment_preview(comment_preview.into());
+    ui.set_context_comment_preview(comment_preview_text.into());
+    ui.set_context_has_text_note(has_text_note);
+    ui.set_context_text_note_preview(text_note_preview_text.into());
     ui.set_context_has_page_highlights(
         state
             .highlights
@@ -1523,6 +1561,7 @@ fn open_context_menu(
         anchor_y,
         highlight,
         comment,
+        text_note: None,
         bookmarked,
         menu_x,
         menu_y,
@@ -1545,9 +1584,17 @@ fn context_apply_color(ui: &MainWindow, state: &mut AppState, kind: i32) {
     };
     let color = highlight_color_from_kind(kind);
     if let Some(index) = context.highlight {
-        if let Some(highlight) = state.highlights.get_mut(index) {
-            highlight.color = color;
-            let page_index = highlight.page_index;
+        if let Some((page_index, old_color)) = state
+            .highlights
+            .get(index)
+            .map(|highlight| (highlight.page_index, highlight.color))
+        {
+            if old_color != color {
+                push_undo(state);
+                if let Some(highlight) = state.highlights.get_mut(index) {
+                    highlight.color = color;
+                }
+            }
             state.highlight_color = color;
             state.status = format!(
                 "Changed highlight on page {} to {}.",
@@ -1577,6 +1624,7 @@ fn context_remove_highlight(ui: &MainWindow, state: &mut AppState) {
         return;
     };
     if index < state.highlights.len() {
+        push_undo(state);
         let removed = state.highlights.remove(index);
         state.status = format!(
             "Removed {} highlight on page {}.",
@@ -1602,6 +1650,13 @@ fn context_clear_page_highlights(ui: &MainWindow, state: &mut AppState) {
         return;
     };
     close_context_menu(ui, state);
+    if state
+        .highlights
+        .iter()
+        .any(|highlight| highlight.page_index == context.page_index)
+    {
+        push_undo(state);
+    }
     let removed = remove_page_highlights(&mut state.highlights, context.page_index);
     if removed == 0 {
         state.status = format!("No highlights to clear on page {}.", context.page_index + 1);
@@ -1627,12 +1682,75 @@ fn clear_all_highlights(ui: &MainWindow, state: &mut AppState) {
         return;
     }
     let removed = state.highlights.len();
+    push_undo(state);
     state.highlights.clear();
     state.status = format!(
         "Cleared all {removed} highlight{} in this document.",
         if removed == 1 { "" } else { "s" }
     );
     save_highlights(state);
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn annotation_snapshot(state: &AppState) -> AnnotationSnapshot {
+    AnnotationSnapshot {
+        strokes: state.strokes.clone(),
+        text_notes: state.text_notes.clone(),
+        highlights: state.highlights.clone(),
+        next_text_note_id: state.next_text_note_id,
+    }
+}
+
+fn push_undo(state: &mut AppState) {
+    state.undo_stack.push(annotation_snapshot(state));
+    if state.undo_stack.len() > 100 {
+        let drop = state.undo_stack.len() - 100;
+        state.undo_stack.drain(0..drop);
+    }
+    state.redo_stack.clear();
+}
+
+fn restore_annotation_snapshot(state: &mut AppState, snapshot: AnnotationSnapshot) {
+    state.strokes = snapshot.strokes;
+    state.text_notes = snapshot.text_notes;
+    state.highlights = snapshot.highlights;
+    state.next_text_note_id = snapshot.next_text_note_id;
+    state.selected_text_note = None;
+    state.text_note_drag = None;
+    state.drawing = None;
+}
+
+fn undo_annotations(ui: &MainWindow, state: &mut AppState) {
+    close_context_menu(ui, state);
+    let Some(snapshot) = state.undo_stack.pop() else {
+        state.status = "Nothing to undo.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    };
+    state.redo_stack.push(annotation_snapshot(state));
+    restore_annotation_snapshot(state, snapshot);
+    save_strokes(state);
+    save_text_notes(state);
+    save_highlights(state);
+    state.status = "Undid annotation change.".to_string();
+    ui.set_status_text(state.status.clone().into());
+    push_text_overlays(ui, state);
+}
+
+fn redo_annotations(ui: &MainWindow, state: &mut AppState) {
+    close_context_menu(ui, state);
+    let Some(snapshot) = state.redo_stack.pop() else {
+        state.status = "Nothing to redo.".to_string();
+        ui.set_status_text(state.status.clone().into());
+        return;
+    };
+    state.undo_stack.push(annotation_snapshot(state));
+    restore_annotation_snapshot(state, snapshot);
+    save_strokes(state);
+    save_text_notes(state);
+    save_highlights(state);
+    state.status = "Redid annotation change.".to_string();
     ui.set_status_text(state.status.clone().into());
     push_text_overlays(ui, state);
 }
@@ -1697,6 +1815,7 @@ fn drawing_end(ui: &MainWindow, state: &mut AppState) {
             .push(NormalizedPoint::new((first.x + 0.002).min(1.0), first.y));
     }
     let page = drawing.page_index;
+    push_undo(state);
     state.strokes.push(drawing);
     save_strokes(state);
     state.status = format!("Added a drawing stroke on page {}.", page + 1);
@@ -1746,8 +1865,28 @@ fn clear_annotations_on_pages(
     pages: Option<&[PageIndex]>,
     label: &str,
 ) {
-    let before_strokes = state.strokes.len();
-    let before_notes = state.text_notes.len();
+    let removed = match pages {
+        Some(pages) => {
+            state
+                .strokes
+                .iter()
+                .filter(|stroke| pages.contains(&stroke.page_index))
+                .count()
+                + state
+                    .text_notes
+                    .iter()
+                    .filter(|note| pages.contains(&note.page_index))
+                    .count()
+        }
+        None => state.strokes.len() + state.text_notes.len(),
+    };
+    if removed == 0 {
+        state.status = format!("No drawings or text to clear on {label}.");
+        ui.set_status_text(state.status.clone().into());
+        push_text_overlays(ui, state);
+        return;
+    }
+    push_undo(state);
     match pages {
         Some(pages) => {
             state
@@ -1763,18 +1902,12 @@ fn clear_annotations_on_pages(
             state.drawing = None;
         }
     }
-    let removed = before_strokes.saturating_sub(state.strokes.len())
-        + before_notes.saturating_sub(state.text_notes.len());
-    if removed == 0 {
-        state.status = format!("No drawings or text to clear on {label}.");
-    } else {
-        state.status = format!(
-            "Cleared {removed} annotation{} on {label}.",
-            if removed == 1 { "" } else { "s" }
-        );
-        save_strokes(state);
-        save_text_notes(state);
-    }
+    state.status = format!(
+        "Cleared {removed} annotation{} on {label}.",
+        if removed == 1 { "" } else { "s" }
+    );
+    save_strokes(state);
+    save_text_notes(state);
     ui.set_status_text(state.status.clone().into());
     push_text_overlays(ui, state);
 }
@@ -1811,7 +1944,10 @@ fn delete_text_note_at(ui: &MainWindow, state: &mut AppState, index: usize) {
     if index >= state.text_notes.len() {
         return;
     }
+    push_undo(state);
     let removed = state.text_notes.remove(index);
+    state.selected_text_note = None;
+    state.text_note_drag = None;
     state.text_editor = None;
     state.text_editor_can_delete = false;
     ui.set_text_editor_open(false);
@@ -1884,6 +2020,7 @@ fn save_text_editor(ui: &MainWindow, state: &mut AppState, text: &str) {
         ui.set_text_editor_error("Write some text before saving.".into());
         return;
     }
+    push_undo(state);
     match target {
         TextEditorTarget::New { page_index, x, y } => {
             let id = state.next_text_note_id;
@@ -1950,6 +2087,142 @@ fn context_add_text(ui: &MainWindow, state: &mut AppState) {
         context.anchor_x,
         context.anchor_y,
     );
+}
+
+fn context_edit_text_note(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    let Some(index) = context.text_note else {
+        return;
+    };
+    open_existing_text_editor(ui, state, index);
+}
+
+fn context_delete_text_note(ui: &MainWindow, state: &mut AppState) {
+    let Some(context) = state.context_menu else {
+        return;
+    };
+    close_context_menu(ui, state);
+    let Some(index) = context.text_note else {
+        return;
+    };
+    delete_text_note_at(ui, state, index);
+}
+
+fn select_text_note(ui: &MainWindow, state: &mut AppState, index: i32) {
+    let Ok(index) = usize::try_from(index) else {
+        state.selected_text_note = None;
+        ui.set_selected_text_note(-1);
+        return;
+    };
+    if index >= state.text_notes.len() {
+        state.selected_text_note = None;
+        ui.set_selected_text_note(-1);
+        return;
+    }
+    state.selected_text_note = Some(index);
+    ui.set_selected_text_note(i32::try_from(index).unwrap_or(-1));
+}
+
+fn drag_text_note(ui: &MainWindow, state: &mut AppState, index: i32, x: f32, y: f32) {
+    let Ok(index) = usize::try_from(index) else {
+        return;
+    };
+    let Some(page_index) = state.text_notes.get(index).map(|note| note.page_index) else {
+        return;
+    };
+    let Some(rotation) = state.session.as_ref().and_then(|session| {
+        let reader = session.state();
+        if reader.at_front_cover || reader.at_back_cover {
+            return None;
+        }
+        let side = reader
+            .visible_pages
+            .iter()
+            .position(|page| *page == page_index)?;
+        Some(
+            reader
+                .visible_page_rotations
+                .get(side)
+                .copied()
+                .unwrap_or(0),
+        )
+    }) else {
+        return;
+    };
+    let (unrotated_x, unrotated_y) = unrotate_point(rotation, x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+    let nx = unrotated_x.clamp(0.0, 0.98);
+    let ny = unrotated_y.clamp(0.0, 0.98);
+    let note = state.text_notes[index].clone();
+    state.selected_text_note = Some(index);
+    ui.set_selected_text_note(i32::try_from(index).unwrap_or(-1));
+    if (note.x - nx).abs() < 1e-5 && (note.y - ny).abs() < 1e-5 {
+        return;
+    }
+    if state.text_note_drag != Some(index) {
+        push_undo(state);
+        state.text_note_drag = Some(index);
+        ui.set_can_undo(!state.undo_stack.is_empty());
+        ui.set_can_redo(!state.redo_stack.is_empty());
+    }
+    if let Some(entry) = state.text_notes.get_mut(index) {
+        entry.x = nx;
+        entry.y = ny;
+    }
+    // Slint previews the drag locally; the model is only refreshed on release
+    // so pointer grab on the note's TouchArea stays intact throughout.
+}
+
+fn end_text_note_drag(ui: &MainWindow, state: &mut AppState) {
+    if let Some(index) = state.text_note_drag.take() {
+        save_text_notes(state);
+        if let Some(page_index) = state.text_notes.get(index).map(|note| note.page_index) {
+            state.status = format!("Moved text annotation on page {}.", page_index + 1);
+            ui.set_status_text(state.status.clone().into());
+        }
+        push_text_overlays(ui, state);
+    }
+}
+
+fn open_text_note_context(
+    ui: &MainWindow,
+    state: &mut AppState,
+    index: i32,
+    abs_x: f32,
+    abs_y: f32,
+) {
+    let Ok(index) = usize::try_from(index) else {
+        return;
+    };
+    let Some(note) = state.text_notes.get(index).cloned() else {
+        return;
+    };
+    if state.flip.is_some() || state.session.is_none() {
+        return;
+    }
+    let visible = visible_page_indices(state);
+    let side = visible
+        .iter()
+        .position(|page| *page == note.page_index)
+        .unwrap_or(0);
+    state.selected_text_note = Some(index);
+    ui.set_selected_text_note(i32::try_from(index).unwrap_or(-1));
+    let bookmarked = state.bookmarks.contains(&note.page_index);
+    state.context_menu = Some(ContextMenuState {
+        side,
+        page_index: note.page_index,
+        anchor_x: note.x,
+        anchor_y: note.y,
+        highlight: None,
+        comment: None,
+        text_note: Some(index),
+        bookmarked,
+        menu_x: abs_x,
+        menu_y: abs_y,
+    });
+    push_context_menu(ui, state);
 }
 
 fn page_for_image_action(state: &AppState, explicit: Option<PageIndex>) -> Option<PageIndex> {
@@ -2523,6 +2796,7 @@ fn highlight_selection(ui: &MainWindow, state: &mut AppState) {
         return;
     };
     let color = state.highlight_color;
+    push_undo(state);
     upsert_highlight(state, selection.page_index, selection.range, color);
     state.selection = None;
     state.selection_drag = None;
@@ -2587,8 +2861,6 @@ fn set_tool(ui: &MainWindow, state: &mut AppState, tool_id: i32) {
         state.selection = None;
         state.selection_drag = None;
         state.drawing = None;
-        state.context_menu = None;
-        ui.set_context_menu_open(false);
         state.status = match tool {
             TextTool::Read => "Reading mode: click page corners or edges to turn pages.",
             TextTool::Select => "Select tool: drag across page text, then copy or highlight.",
@@ -2621,7 +2893,11 @@ fn has_active_selection(state: &AppState) -> bool {
 /// it once there is no active selection anymore. While a selection is alive
 /// the tool stays armed so the floating Copy/Highlight bar remains reachable.
 fn sync_auto_tool(ui: &MainWindow, state: &mut AppState) {
-    if state.auto_tool && !state.page_hovered && !has_active_selection(state) {
+    if state.auto_tool
+        && !state.page_hovered
+        && !has_active_selection(state)
+        && state.context_menu.is_none()
+    {
         state.auto_tool = false;
         set_tool(ui, state, 0);
     }
@@ -2902,8 +3178,9 @@ fn refresh_welcome(ui: &MainWindow, state: &mut AppState) {
 
 /// Push session/engine state into the UI.
 pub fn refresh(ui: &MainWindow, state: &mut AppState) {
-    state.context_menu = None;
-    ui.set_context_menu_open(false);
+    // Keep the context menu open across refreshes; it is dismissed by explicit
+    // user actions (outside click / menu action) rather than incidental redraws.
+    let keep_context_menu = state.context_menu.is_some();
     ui.set_app_version(format!("v{}", env!("CARGO_PKG_VERSION")).into());
     ui.set_app_license(env!("CARGO_PKG_LICENSE").into());
     ui.set_app_repository("github.com/ajaysinghnp/Pustaka".into());
@@ -2947,6 +3224,9 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
         push_text_overlays(ui, state);
         push_rotation_ui(ui, state);
         refresh_welcome(ui, state);
+        if keep_context_menu {
+            close_context_menu(ui, state);
+        }
         return;
     };
 
@@ -3131,6 +3411,17 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
     push_highlights(ui, state);
     push_text_overlays(ui, state);
     push_rotation_ui(ui, state);
+    if keep_context_menu {
+        let visible = visible_page_indices(state);
+        let valid = state
+            .context_menu
+            .is_some_and(|context| visible.contains(&context.page_index));
+        if valid {
+            push_context_menu(ui, state);
+        } else {
+            close_context_menu(ui, state);
+        }
+    }
     save_reading_position(state);
 }
 
@@ -3179,6 +3470,10 @@ fn open_source(
             state.comment_editor = None;
             state.context_menu = None;
             state.drawing = None;
+            state.selected_text_note = None;
+            state.text_note_drag = None;
+            state.undo_stack.clear();
+            state.redo_stack.clear();
             state.text_editor = None;
             state.text_editor_can_delete = false;
             ui.set_print_open(false);
@@ -3352,6 +3647,10 @@ fn close_document(ui: &MainWindow, state: &mut AppState) {
     state.strokes.clear();
     state.text_notes.clear();
     state.next_text_note_id = 1;
+    state.selected_text_note = None;
+    state.text_note_drag = None;
+    state.undo_stack.clear();
+    state.redo_stack.clear();
     state.drawing = None;
     state.text_editor = None;
     state.text_editor_can_delete = false;
@@ -4624,6 +4923,13 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         move |inside| {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
+                    // The open context menu overlay sits above the page, so
+                    // hovering it makes every page surface report hover=false.
+                    // Ignore that while the menu is open (its own close handler
+                    // resynchronizes the hover-armed tool afterwards).
+                    if state.context_menu.is_some() && !inside {
+                        return;
+                    }
                     state.page_hovered = inside;
                     if inside {
                         if state.tool_mode == TextTool::Read
@@ -4633,11 +4939,13 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
                             state.auto_tool = true;
                             set_tool(&ui, &mut state, 1);
                         }
-                    } else if state.auto_tool && !has_active_selection(&state) {
+                    } else if state.auto_tool
+                        && !has_active_selection(&state)
+                        && state.context_menu.is_none()
+                    {
                         // Leaving the page disarms the hover-armed Select
-                        // tool, except while a selection is alive: the
-                        // pointer needs to cross off the page to reach the
-                        // floating Copy/Highlight bar.
+                        // tool, except while a selection is alive so the
+                        // pointer can reach the floating Copy/Highlight bar.
                         state.auto_tool = false;
                         set_tool(&ui, &mut state, 0);
                     }
@@ -4769,6 +5077,7 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
                     close_context_menu(&ui, &mut state);
+                    sync_auto_tool(&ui, &mut state);
                 }
             }
         }
@@ -5126,6 +5435,30 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         }
     });
 
+    ui.on_context_edit_text_note({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_edit_text_note(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_context_delete_text_note({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_delete_text_note(&ui, &mut state);
+                }
+            }
+        }
+    });
+
     ui.on_context_clear_page_annotations({
         let state = state.clone();
         let weak = weak.clone();
@@ -5274,6 +5607,54 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         }
     });
 
+    ui.on_text_note_select({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    select_text_note(&ui, &mut state, index);
+                }
+            }
+        }
+    });
+
+    ui.on_text_note_drag({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index, x, y| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    drag_text_note(&ui, &mut state, index, x, y);
+                }
+            }
+        }
+    });
+
+    ui.on_text_note_drag_end({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    end_text_note_drag(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_text_note_context({
+        let state = state.clone();
+        let weak = weak.clone();
+        move |index, abs_x, abs_y| {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    open_text_note_context(&ui, &mut state, index, abs_x, abs_y);
+                }
+            }
+        }
+    });
+
     ui.on_text_editor_save({
         let state = state.clone();
         let weak = weak.clone();
@@ -5305,6 +5686,30 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
             if let Some(ui) = weak.upgrade() {
                 if let Ok(mut state) = state.try_borrow_mut() {
                     delete_text_editor_target(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_undo_annotations({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    undo_annotations(&ui, &mut state);
+                }
+            }
+        }
+    });
+
+    ui.on_redo_annotations({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    redo_annotations(&ui, &mut state);
                 }
             }
         }
