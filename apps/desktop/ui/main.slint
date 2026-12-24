@@ -905,11 +905,12 @@ component CoverPlate inherits Rectangle {
     in property <bool> spine-right: false;
     in property <image> cover-page;
     in property <bool> show-cover-page: false;
+    in property <color> cover-tint: #f7f4ee;
 
     clip: true;
     border-radius: 6px;
     background: root.show-cover-page
-        ? #f7f4ee
+        ? root.cover-tint
         : @linear-gradient(145deg, #533024 0%, #3a2019 40%, #281410 74%, #3b211b 100%);
 
     if root.show-cover-page : Image {
@@ -918,7 +919,9 @@ component CoverPlate inherits Rectangle {
         width: 100%;
         height: 100%;
         source: root.cover-page;
-        image-fit: fill;
+        // Preserve the cover page's full natural aspect; the sampled page
+        // tone fills any remaining rim instead of stretching or cropping.
+        image-fit: contain;
     }
 
     // Soft spine-side falloff.
@@ -1055,6 +1058,7 @@ component ClosedHardcover inherits Rectangle {
     in property <float> lift: 0.0;
     in property <bool> pdf-cover: false;
     in property <image> cover-image;
+    in property <color> cover-tint: #f7f4ee;
 
     property <float> clamped-lift: max(0.0, min(1.0, self.lift));
     // The whole cover board pivots around the binding edge like a rigid
@@ -1136,23 +1140,24 @@ component ClosedHardcover inherits Rectangle {
         };
         transform-scale-x: root.plane-cos;
         transform-scale-y: root.plane-scale-y;
-        // When a PDF page is the cover, extend the page color to the full board
-        // so no brown leather rim peeks through; keep the hardcover structure.
+        // When a PDF page is the cover, extend the page's edge tone across the
+        // generated board rim, spine, and edges while keeping the page itself
+        // at its natural page rectangle (no zoom/stretch).
         background: root.pdf-cover
-            ? #f7f4ee
+            ? root.cover-tint
             : @linear-gradient(145deg, #4b2b22 0%, #351d18 38%, #24120f 72%, #3b211b 100%);
         border-width: 1.5px;
-        border-color: root.pdf-cover ? #8a7a63 : #6e4a36;
+        border-color: root.pdf-cover ? root.cover-tint.darker(0.16) : #6e4a36;
         drop-shadow-color: #000000c0;
         drop-shadow-blur: 24px + root.plane-sin * 20px;
         drop-shadow-offset-y: 12px + root.plane-sin * 9px;
         drop-shadow-offset-x: root.spine-right ? -root.plane-sin * 16px : root.plane-sin * 16px;
 
         if root.pdf-cover : Image {
-            x: 0px;
-            y: 0px;
-            width: 100%;
-            height: 100%;
+            x: root.art-x;
+            y: root.art-y;
+            width: root.art-width;
+            height: root.art-height;
             source: root.cover-image;
             image-fit: fill;
         }
@@ -1186,7 +1191,8 @@ component ClosedHardcover inherits Rectangle {
                 background: transparent;
             }
 
-            // Spine strip mirrored for the back cover.
+            // Spine strip mirrored for the back cover. In PDF-cover mode it
+            // becomes a neutral translucent fold shade over the page tone.
             if !root.spine-right : Rectangle {
                 x: 0px;
                 y: 0px;
@@ -1194,7 +1200,9 @@ component ClosedHardcover inherits Rectangle {
                 height: 100%;
                 border-top-left-radius: 11px;
                 border-bottom-left-radius: 11px;
-                background: @linear-gradient(90deg, #160b09 0%, #2d1813 55%, #4b2b22 100%);
+                background: root.pdf-cover
+                    ? @linear-gradient(90deg, #00000055 0%, #00000024 55%, #00000000 100%)
+                    : @linear-gradient(90deg, #160b09 0%, #2d1813 55%, #4b2b22 100%);
             }
             if root.spine-right : Rectangle {
                 x: parent.width - 17px;
@@ -1203,18 +1211,20 @@ component ClosedHardcover inherits Rectangle {
                 height: 100%;
                 border-top-right-radius: 11px;
                 border-bottom-right-radius: 11px;
-                background: @linear-gradient(90deg, #4b2b22 0%, #2d1813 45%, #160b09 100%);
+                background: root.pdf-cover
+                    ? @linear-gradient(90deg, #00000000 0%, #00000024 45%, #00000055 100%)
+                    : @linear-gradient(90deg, #4b2b22 0%, #2d1813 45%, #160b09 100%);
             }
 
             // Raised spine bands.
-            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
-            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
-            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
-            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
-            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
-            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
-            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
-            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
+            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.16; width: 17px; height: 3px; background: root.pdf-cover ? #00000022 : #c9a45c33; }
+            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.38; width: 17px; height: 3px; background: root.pdf-cover ? #00000022 : #c9a45c33; }
+            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.62; width: 17px; height: 3px; background: root.pdf-cover ? #00000022 : #c9a45c33; }
+            if !root.spine-right : Rectangle { x: 0px; y: parent.height * 0.84; width: 17px; height: 3px; background: root.pdf-cover ? #00000022 : #c9a45c33; }
+            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.16; width: 17px; height: 3px; background: root.pdf-cover ? #00000022 : #c9a45c33; }
+            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.38; width: 17px; height: 3px; background: root.pdf-cover ? #00000022 : #c9a45c33; }
+            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.62; width: 17px; height: 3px; background: root.pdf-cover ? #00000022 : #c9a45c33; }
+            if root.spine-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.84; width: 17px; height: 3px; background: root.pdf-cover ? #00000022 : #c9a45c33; }
 
             // Metadata cover plate set into the board rim, or the PDF page
             // itself printed across the board when PDF-cover mode is on.
@@ -1237,9 +1247,13 @@ component ClosedHardcover inherits Rectangle {
             y: 0px;
             width: root.edge-thickness;
             height: 100%;
-            background: root.spine-right
-                ? @linear-gradient(90deg, #e0c07cd8 0%, #5c3727 34%, #24120f 100%)
-                : @linear-gradient(90deg, #24120f 0%, #5c3727 66%, #e0c07cd8 100%);
+            background: root.pdf-cover
+                ? (root.spine-right
+                    ? @linear-gradient(90deg, root.cover-tint.darker(0.05) 0%, root.cover-tint.darker(0.20) 34%, root.cover-tint.darker(0.32) 100%)
+                    : @linear-gradient(90deg, root.cover-tint.darker(0.32) 0%, root.cover-tint.darker(0.20) 66%, root.cover-tint.darker(0.05) 100%))
+                : (root.spine-right
+                    ? @linear-gradient(90deg, #e0c07cd8 0%, #5c3727 34%, #24120f 100%)
+                    : @linear-gradient(90deg, #24120f 0%, #5c3727 66%, #e0c07cd8 100%));
         }
 
         // Hinge-side falloff and free-edge sheen change as the plane swings.
@@ -1259,10 +1273,193 @@ component ClosedHardcover inherits Rectangle {
             width: 100%;
             height: 100%;
             opacity: root.plane-sin * 0.34;
-            background: root.spine-right
-                ? @linear-gradient(90deg, #ffe2b040 0%, #ffffff00 26%)
-                : @linear-gradient(90deg, #ffffff00 74%, #ffe2b040 100%);
+            background: root.pdf-cover
+                ? (root.spine-right
+                    ? @linear-gradient(90deg, #ffffff30 0%, #ffffff00 26%)
+                    : @linear-gradient(90deg, #ffffff00 74%, #ffffff30 100%))
+                : (root.spine-right
+                    ? @linear-gradient(90deg, #ffe2b040 0%, #ffffff00 26%)
+                    : @linear-gradient(90deg, #ffffff00 74%, #ffe2b040 100%));
         }
+    }
+}
+
+// Open-book hardcover casing depth: rolled/turned-in cover lip along the free
+// edges, 45-degree corner folds where the lip turns in from three sides, and
+// a recessed gutter shadow so the page block reads as a separate layer inside
+// the cover shell rather than flush with it.
+component HardcoverCasingDepth inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    property <length> page-left: 26px;
+    property <length> page-top: 18px;
+    property <length> page-right: max(root.page-left, root.width - 26px);
+    property <length> page-bottom: max(root.page-top, root.height - 18px);
+    property <length> page-width: max(0px, root.page-right - root.page-left);
+    property <length> page-height: max(0px, root.page-bottom - root.page-top);
+    property <length> corner-reach: 16px;
+    property <length> corner-roll: 12px;
+
+    // Recessed gutter shadows cast from the cover rim onto the page block.
+    Rectangle {
+        x: root.page-left;
+        y: root.page-top;
+        width: root.page-width;
+        height: 14px;
+        background: @linear-gradient(180deg, #0000005c 0%, #00000020 42%, #00000000 100%);
+    }
+    Rectangle {
+        x: root.page-left;
+        y: root.page-bottom - 12px;
+        width: root.page-width;
+        height: 12px;
+        background: @linear-gradient(180deg, #00000000 0%, #00000020 58%, #00000054 100%);
+    }
+    Rectangle {
+        x: root.page-left;
+        y: root.page-top;
+        width: 12px;
+        height: root.page-height;
+        background: @linear-gradient(90deg, #00000052 0%, #0000001c 44%, #00000000 100%);
+    }
+    Rectangle {
+        x: root.page-right - 12px;
+        y: root.page-top;
+        width: 12px;
+        height: root.page-height;
+        background: @linear-gradient(90deg, #00000000 0%, #0000001c 56%, #00000052 100%);
+    }
+
+    // Rolled cover lip hugging the page block on top, bottom, and fore-edges.
+    Rectangle {
+        x: root.page-left;
+        y: root.page-top - 9px;
+        width: root.page-width;
+        height: 9px;
+        background: @linear-gradient(180deg, #00000033 0%, #ffffff3d 32%, #ffffff14 54%, #00000055 80%, #0000009c 100%);
+    }
+    Rectangle {
+        x: root.page-left;
+        y: root.page-bottom;
+        width: root.page-width;
+        height: 9px;
+        background: @linear-gradient(180deg, #0000009c 0%, #00000055 20%, #ffffff14 46%, #ffffff3d 68%, #00000033 100%);
+    }
+    Rectangle {
+        x: root.page-left - 10px;
+        y: root.page-top;
+        width: 10px;
+        height: root.page-height;
+        background: @linear-gradient(90deg, #00000033 0%, #ffffff3d 32%, #ffffff14 54%, #00000055 80%, #0000009c 100%);
+    }
+    Rectangle {
+        x: root.page-right;
+        y: root.page-top;
+        width: 10px;
+        height: root.page-height;
+        background: @linear-gradient(90deg, #0000009c 0%, #00000055 20%, #ffffff14 46%, #ffffff3d 68%, #00000033 100%);
+    }
+
+    // 45-degree turned-in hardcover corners where the three rolled sides meet.
+    Path {
+        x: root.page-left - root.corner-reach;
+        y: root.page-top - root.corner-reach;
+        width: root.corner-reach;
+        height: root.corner-reach;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 16 16 L 0 16 L 16 0 Z";
+        fill: @linear-gradient(135deg, #ffffff45 0%, #ffffff14 40%, #00000040 76%, #00000070 100%);
+        stroke: #ffffff33;
+        stroke-width: 0.8px;
+    }
+    Path {
+        x: root.page-right;
+        y: root.page-top - root.corner-reach;
+        width: root.corner-reach;
+        height: root.corner-reach;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 0 16 L 16 16 L 0 0 Z";
+        fill: @linear-gradient(225deg, #ffffff45 0%, #ffffff14 40%, #00000040 76%, #00000070 100%);
+        stroke: #ffffff33;
+        stroke-width: 0.8px;
+    }
+    Path {
+        x: root.page-left - root.corner-reach;
+        y: root.page-bottom;
+        width: root.corner-reach;
+        height: root.corner-reach;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 16 0 L 0 0 L 16 16 Z";
+        fill: @linear-gradient(45deg, #ffffff45 0%, #ffffff14 40%, #00000040 76%, #00000070 100%);
+        stroke: #ffffff33;
+        stroke-width: 0.8px;
+    }
+    Path {
+        x: root.page-right;
+        y: root.page-bottom;
+        width: root.corner-reach;
+        height: root.corner-reach;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 0 0 L 16 0 L 0 16 Z";
+        fill: @linear-gradient(315deg, #ffffff45 0%, #ffffff14 40%, #00000040 76%, #00000070 100%);
+        stroke: #ffffff33;
+        stroke-width: 0.8px;
+    }
+
+    // Rolled corner tips tuck over the page corners, adding separation depth.
+    Path {
+        x: root.page-left;
+        y: root.page-top;
+        width: root.corner-roll;
+        height: root.corner-roll;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M 0 0 L 12 0 Q 12 12 0 12 Z";
+        fill: @linear-gradient(135deg, #00000068 0%, #00000032 46%, #ffffff0a 100%);
+        stroke: #ffffff42;
+        stroke-width: 0.9px;
+    }
+    Path {
+        x: root.page-right - root.corner-roll;
+        y: root.page-top;
+        width: root.corner-roll;
+        height: root.corner-roll;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M 12 0 L 0 0 Q 0 12 12 12 Z";
+        fill: @linear-gradient(225deg, #00000068 0%, #00000032 46%, #ffffff0a 100%);
+        stroke: #ffffff42;
+        stroke-width: 0.9px;
+    }
+    Path {
+        x: root.page-left;
+        y: root.page-bottom - root.corner-roll;
+        width: root.corner-roll;
+        height: root.corner-roll;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M 0 12 L 12 12 Q 12 0 0 0 Z";
+        fill: @linear-gradient(45deg, #00000068 0%, #00000032 46%, #ffffff0a 100%);
+        stroke: #ffffff42;
+        stroke-width: 0.9px;
+    }
+    Path {
+        x: root.page-right - root.corner-roll;
+        y: root.page-bottom - root.corner-roll;
+        width: root.corner-roll;
+        height: root.corner-roll;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M 12 12 L 0 12 Q 0 0 12 0 Z";
+        fill: @linear-gradient(315deg, #00000068 0%, #00000032 46%, #ffffff0a 100%);
+        stroke: #ffffff42;
+        stroke-width: 0.9px;
     }
 }
 
@@ -1957,6 +2154,10 @@ export component MainWindow inherits Window {
     in-out property <image> right-page;
     in-out property <image> front-cover-image;
     in-out property <image> back-cover-image;
+    // Edge-sampled page tones so generated hardcover parts blend with the
+    // PDF cover pages instead of showing the default leather palette.
+    in-out property <color> front-cover-tint: #f7f4ee;
+    in-out property <color> back-cover-tint: #f7f4ee;
     in-out property <image> old-left-page;
     in-out property <image> old-right-page;
     in-out property <image> peek-next-right;
@@ -2089,6 +2290,16 @@ export component MainWindow inherits Window {
     in-out property <bool> context-has-page-annotations: false;
     in-out property <bool> context-has-any-annotations: false;
 
+    // Normalized empty margins around the visible pages' text/content bounds.
+    // Flip trigger zones are clamped to these margins so text near the page
+    // edge stays selectable instead of being swallowed by a corner/edge turn.
+    in-out property <float> prev-edge-margin: 1.0;
+    in-out property <float> prev-top-margin: 1.0;
+    in-out property <float> prev-bottom-margin: 1.0;
+    in-out property <float> next-edge-margin: 1.0;
+    in-out property <float> next-top-margin: 1.0;
+    in-out property <float> next-bottom-margin: 1.0;
+
     // Explicit per-page rotation picker.
     in-out property <bool> show-rotate-menu: false;
     in-out property <bool> can-rotate-left: false;
@@ -2199,6 +2410,7 @@ export component MainWindow inherits Window {
     callback clear-all-highlights();
     callback context-open(int, float, float, float, float);
     callback context-close();
+    callback context-copy-selection();
     callback context-rotate(bool);
     callback context-color(int);
     callback context-remove-highlight();
@@ -2893,6 +3105,10 @@ export component MainWindow inherits Window {
         || root.back-closing
         || (!root.flipping && root.at-back-cover)
         || (root.spread && root.single-turn && (root.flip-forward ? root.flip-progress >= 0.5 : root.flip-progress < 0.5));
+    property <bool> showing-back-cover: root.back-opening || root.back-closing || root.at-back-cover;
+    property <color> active-cover-tint: root.showing-back-cover
+        ? root.back-cover-tint
+        : root.front-cover-tint;
 
     VerticalLayout {
         spacing: 0px;
@@ -2948,14 +3164,18 @@ export component MainWindow inherits Window {
                         width: parent.width + 52px;
                         height: parent.height + 36px;
                         border-radius: 12px;
-                        background: @linear-gradient(145deg, #4b2b22 0%, #351d18 38%, #24120f 72%, #3b211b 100%);
+                        property <color> left-tint: root.front-cover-tint;
+                        property <color> right-tint: root.spread ? root.back-cover-tint : root.front-cover-tint;
+                        background: root.cover-pages-from-pdf
+                            ? @linear-gradient(90deg, self.left-tint 0%, self.left-tint 49.5%, self.left-tint.darker(0.12) 50%, self.right-tint.darker(0.12) 50.5%, self.right-tint 100%)
+                            : @linear-gradient(145deg, #4b2b22 0%, #351d18 38%, #24120f 72%, #3b211b 100%);
                         border-width: 1.5px;
-                        border-color: #6e4a36;
+                        border-color: root.cover-pages-from-pdf ? root.front-cover-tint.darker(0.16) : #6e4a36;
                         drop-shadow-color: #000000c0;
                         drop-shadow-blur: 34px;
                         drop-shadow-offset-y: 16px;
 
-                        // Tooled gold rule.
+                        // Tooled gold rule (neutral rim line over PDF cover tone).
                         Rectangle {
                             x: 7px;
                             y: 7px;
@@ -2963,7 +3183,7 @@ export component MainWindow inherits Window {
                             height: parent.height - 14px;
                             border-radius: 8px;
                             border-width: 1px;
-                            border-color: #c9a45c55;
+                            border-color: root.cover-pages-from-pdf ? #00000022 : #c9a45c55;
                             background: transparent;
                         }
 
@@ -2973,7 +3193,9 @@ export component MainWindow inherits Window {
                             y: 0px;
                             width: 10px;
                             height: 100%;
-                            background: @linear-gradient(90deg, #00000000 0%, #180c09b8 42%, #0d0605d8 50%, #5a3528aa 66%, #00000000 100%);
+                            background: root.cover-pages-from-pdf
+                                ? @linear-gradient(90deg, #00000000 0%, #00000066 42%, #00000080 50%, #0000003a 66%, #00000000 100%)
+                                : @linear-gradient(90deg, #00000000 0%, #180c09b8 42%, #0d0605d8 50%, #5a3528aa 66%, #00000000 100%);
                         }
 
                         // Spine strip: left edge for the front cover, mirrored
@@ -2985,7 +3207,9 @@ export component MainWindow inherits Window {
                             height: 100%;
                             border-top-left-radius: 11px;
                             border-bottom-left-radius: 11px;
-                            background: @linear-gradient(90deg, #160b09 0%, #2d1813 55%, #4b2b22 100%);
+                            background: root.cover-pages-from-pdf
+                                ? @linear-gradient(90deg, #00000044 0%, #0000001c 55%, #00000000 100%)
+                                : @linear-gradient(90deg, #160b09 0%, #2d1813 55%, #4b2b22 100%);
                         }
                         if root.spine-on-right : Rectangle {
                             x: parent.width - 17px;
@@ -2994,18 +3218,20 @@ export component MainWindow inherits Window {
                             height: 100%;
                             border-top-right-radius: 11px;
                             border-bottom-right-radius: 11px;
-                            background: @linear-gradient(90deg, #4b2b22 0%, #2d1813 45%, #160b09 100%);
+                            background: root.cover-pages-from-pdf
+                                ? @linear-gradient(90deg, #00000000 0%, #0000001c 45%, #00000044 100%)
+                                : @linear-gradient(90deg, #4b2b22 0%, #2d1813 45%, #160b09 100%);
                         }
 
                         // Raised spine bands.
-                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
-                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
-                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
-                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
-                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.16; width: 17px; height: 3px; background: #c9a45c33; }
-                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.38; width: 17px; height: 3px; background: #c9a45c33; }
-                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.62; width: 17px; height: 3px; background: #c9a45c33; }
-                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.84; width: 17px; height: 3px; background: #c9a45c33; }
+                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.16; width: 17px; height: 3px; background: root.cover-pages-from-pdf ? #0000001f : #c9a45c33; }
+                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.38; width: 17px; height: 3px; background: root.cover-pages-from-pdf ? #0000001f : #c9a45c33; }
+                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.62; width: 17px; height: 3px; background: root.cover-pages-from-pdf ? #0000001f : #c9a45c33; }
+                        if !root.spine-on-right : Rectangle { x: 0px; y: parent.height * 0.84; width: 17px; height: 3px; background: root.cover-pages-from-pdf ? #0000001f : #c9a45c33; }
+                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.16; width: 17px; height: 3px; background: root.cover-pages-from-pdf ? #0000001f : #c9a45c33; }
+                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.38; width: 17px; height: 3px; background: root.cover-pages-from-pdf ? #0000001f : #c9a45c33; }
+                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.62; width: 17px; height: 3px; background: root.cover-pages-from-pdf ? #0000001f : #c9a45c33; }
+                        if root.spine-on-right : Rectangle { x: parent.width - 17px; y: parent.height * 0.84; width: 17px; height: 3px; background: root.cover-pages-from-pdf ? #0000001f : #c9a45c33; }
                     }
 
                     // -------------------------------------------------------
@@ -3119,6 +3345,16 @@ export component MainWindow inherits Window {
                         property <length> corner-reach-height: min(220px, max(112px, page.height * 0.22));
                         property <length> edge-reach: min(58px, max(30px, page.unit-width * 0.075));
                         property <length> corner-size: min(46px, max(24px, min(page.unit-width, page.height) * 0.055));
+                        // Keep flip triggers inside the empty margins outside
+                        // the page's text/content bounds.
+                        property <length> prev-edge-reach: min(page.edge-reach, page.unit-width * root.prev-edge-margin);
+                        property <length> next-edge-reach: min(page.edge-reach, page.right-width * root.next-edge-margin);
+                        property <length> prev-corner-reach: min(page.corner-reach, page.unit-width * root.prev-edge-margin);
+                        property <length> next-corner-reach: min(page.corner-reach, page.right-width * root.next-edge-margin);
+                        property <length> prev-top-reach: min(page.corner-reach-height, page.height * root.prev-top-margin);
+                        property <length> prev-bottom-reach: min(page.corner-reach-height, page.height * root.prev-bottom-margin);
+                        property <length> next-top-reach: min(page.corner-reach-height, page.height * root.next-top-margin);
+                        property <length> next-bottom-reach: min(page.corner-reach-height, page.height * root.next-bottom-margin);
                         property <float> next-edge-fold: next-edge-zone.has-hover
                             && !next-top-corner.has-hover && !next-bottom-corner.has-hover
                             && root.can-next && !root.flipping ? 1.0 : 0.0;
@@ -3171,7 +3407,9 @@ export component MainWindow inherits Window {
                                 y: 0px;
                                 width: 100%;
                                 height: 100%;
-                                background: @linear-gradient(145deg, #716253 0%, #53463a 46%, #372d26 100%);
+                                background: root.cover-pages-from-pdf
+                                    ? @linear-gradient(145deg, root.active-cover-tint.darker(0.04) 0%, root.active-cover-tint.darker(0.12) 46%, root.active-cover-tint.darker(0.22) 100%)
+                                    : @linear-gradient(145deg, #716253 0%, #53463a 46%, #372d26 100%);
                             }
 
                             // Static page bases under the turning sheet.
@@ -3384,6 +3622,7 @@ export component MainWindow inherits Window {
                                     spine-right: root.back-opening;
                                     show-cover-page: root.cover-pages-from-pdf;
                                     cover-page: root.back-opening ? root.back-cover-image : root.front-cover-image;
+                                    cover-tint: root.back-opening ? root.back-cover-tint : root.front-cover-tint;
                                 }
 
                                 if !root.cover-opening && !root.back-opening : Image {
@@ -3442,9 +3681,13 @@ export component MainWindow inherits Window {
                                     y: 0px;
                                     width: 5px + 3px * page.lift;
                                     height: 100%;
-                                    background: page.front-on-left
-                                        ? @linear-gradient(90deg, #e0c07cd8 0%, #5c3727 32%, #24120f 100%)
-                                        : @linear-gradient(90deg, #24120f 0%, #5c3727 68%, #e0c07cd8 100%);
+                                    background: root.cover-pages-from-pdf && root.cover-transition
+                                        ? (page.front-on-left
+                                            ? @linear-gradient(90deg, root.active-cover-tint.darker(0.04) 0%, root.active-cover-tint.darker(0.20) 32%, root.active-cover-tint.darker(0.32) 100%)
+                                            : @linear-gradient(90deg, root.active-cover-tint.darker(0.32) 0%, root.active-cover-tint.darker(0.20) 68%, root.active-cover-tint.darker(0.04) 100%))
+                                        : (page.front-on-left
+                                            ? @linear-gradient(90deg, #e0c07cd8 0%, #5c3727 32%, #24120f 100%)
+                                            : @linear-gradient(90deg, #24120f 0%, #5c3727 68%, #e0c07cd8 100%));
                                 }
                             }
 
@@ -3478,6 +3721,7 @@ export component MainWindow inherits Window {
                                     spine-right: root.back-closing;
                                     show-cover-page: root.cover-pages-from-pdf;
                                     cover-page: root.back-closing ? root.back-cover-image : root.front-cover-image;
+                                    cover-tint: root.back-closing ? root.back-cover-tint : root.front-cover-tint;
                                 }
 
                                 if !root.cover-closing && !root.back-closing : Image {
@@ -3536,9 +3780,13 @@ export component MainWindow inherits Window {
                                     y: 0px;
                                     width: 5px + 3px * page.lift;
                                     height: 100%;
-                                    background: page.back-on-left
-                                        ? @linear-gradient(90deg, #e0c07cd8 0%, #5c3727 32%, #24120f 100%)
-                                        : @linear-gradient(90deg, #24120f 0%, #5c3727 68%, #e0c07cd8 100%);
+                                    background: root.cover-pages-from-pdf && root.cover-transition
+                                        ? (page.back-on-left
+                                            ? @linear-gradient(90deg, root.active-cover-tint.darker(0.04) 0%, root.active-cover-tint.darker(0.20) 32%, root.active-cover-tint.darker(0.32) 100%)
+                                            : @linear-gradient(90deg, root.active-cover-tint.darker(0.32) 0%, root.active-cover-tint.darker(0.20) 68%, root.active-cover-tint.darker(0.04) 100%))
+                                        : (page.back-on-left
+                                            ? @linear-gradient(90deg, #e0c07cd8 0%, #5c3727 32%, #24120f 100%)
+                                            : @linear-gradient(90deg, #24120f 0%, #5c3727 68%, #e0c07cd8 100%));
                                 }
                             }
 
@@ -3561,7 +3809,9 @@ export component MainWindow inherits Window {
                                 height: page.sheet-height;
                                 opacity: Math.pow(Math.max(0.0, page.lift), 2);
                                 border-radius: 2px;
-                                background: @linear-gradient(90deg, #e0c07c 0%, #7a4a32 28%, #2a1510 62%, #d9b56f 100%);
+                                background: root.cover-pages-from-pdf && root.cover-transition
+                                    ? @linear-gradient(90deg, root.active-cover-tint.darker(0.04) 0%, root.active-cover-tint.darker(0.22) 28%, root.active-cover-tint.darker(0.34) 62%, root.active-cover-tint.darker(0.06) 100%)
+                                    : @linear-gradient(90deg, #e0c07c 0%, #7a4a32 28%, #2a1510 62%, #d9b56f 100%);
                             }
 
                             // -----------------------------------------------
@@ -3837,6 +4087,7 @@ export component MainWindow inherits Window {
                             lift: page.closed-lift;
                             pdf-cover: root.cover-pages-from-pdf;
                             cover-image: root.at-back-cover ? root.back-cover-image : root.front-cover-image;
+                            cover-tint: root.at-back-cover ? root.back-cover-tint : root.front-cover-tint;
                         }
 
                         // Right-click context surface for the open page area.
@@ -3952,9 +4203,9 @@ export component MainWindow inherits Window {
                         // open-spread hardcover corners respond too.
                         // -----------------------------------------------
                         next-edge-zone := TouchArea {
-                            x: page.width - page.edge-reach;
+                            x: page.width - page.next-edge-reach;
                             y: page.corner-reach-height * 0.72;
-                            width: page.edge-reach + 26px;
+                            width: page.next-edge-reach + 26px;
                             height: page.height - page.corner-reach-height * 1.44;
                             enabled: root.can-next && !root.pan-mode-active;
                             mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
@@ -3972,7 +4223,7 @@ export component MainWindow inherits Window {
                         prev-edge-zone := TouchArea {
                             x: -26px;
                             y: page.corner-reach-height * 0.72;
-                            width: page.edge-reach + 26px;
+                            width: page.prev-edge-reach + 26px;
                             height: page.height - page.corner-reach-height * 1.44;
                             enabled: root.can-prev && !root.pan-mode-active;
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
@@ -3988,10 +4239,10 @@ export component MainWindow inherits Window {
                         }
 
                         next-top-corner := TouchArea {
-                            x: page.width - page.corner-reach;
+                            x: page.width - page.next-corner-reach;
                             y: -18px;
-                            width: page.corner-reach + 26px;
-                            height: page.corner-reach-height + 18px;
+                            width: page.next-corner-reach + 26px;
+                            height: page.next-top-reach + 18px;
                             enabled: root.can-next && !root.pan-mode-active;
                             mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
@@ -4006,10 +4257,10 @@ export component MainWindow inherits Window {
                         }
 
                         next-bottom-corner := TouchArea {
-                            x: page.width - page.corner-reach;
-                            y: page.height - page.corner-reach-height;
-                            width: page.corner-reach + 26px;
-                            height: page.corner-reach-height + 18px;
+                            x: page.width - page.next-corner-reach;
+                            y: page.height - page.next-bottom-reach;
+                            width: page.next-corner-reach + 26px;
+                            height: page.next-bottom-reach + 18px;
                             enabled: root.can-next && !root.pan-mode-active;
                             mouse-cursor: root.can-next && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.next-clicked(); }
@@ -4026,8 +4277,8 @@ export component MainWindow inherits Window {
                         prev-top-corner := TouchArea {
                             x: -26px;
                             y: -18px;
-                            width: page.corner-reach + 26px;
-                            height: page.corner-reach-height + 18px;
+                            width: page.prev-corner-reach + 26px;
+                            height: page.prev-top-reach + 18px;
                             enabled: root.can-prev && !root.pan-mode-active;
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
@@ -4043,9 +4294,9 @@ export component MainWindow inherits Window {
 
                         prev-bottom-corner := TouchArea {
                             x: -26px;
-                            y: page.height - page.corner-reach-height;
-                            width: page.corner-reach + 26px;
-                            height: page.corner-reach-height + 18px;
+                            y: page.height - page.prev-bottom-reach;
+                            width: page.prev-corner-reach + 26px;
+                            height: page.prev-bottom-reach + 18px;
                             enabled: root.can-prev && !root.pan-mode-active;
                             mouse-cursor: root.can-prev && !root.flipping && !root.pan-mode-active ? pointer : default;
                             clicked => { root.prev-clicked(); }
@@ -4058,6 +4309,16 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
+                    }
+
+                    // Open-hardcover casing depth: rolled rim lip, 45-degree
+                    // turned-in corners, and the gutter shadow separating the
+                    // page block from the cover shell.
+                    if !root.closed-single : HardcoverCasingDepth {
+                        x: -26px;
+                        y: -18px;
+                        width: page.width + 52px;
+                        height: page.height + 36px;
                     }
 
                     // Comment placement surface: active with the Comment tool.
@@ -7211,7 +7472,7 @@ export component MainWindow inherits Window {
             if root.presentation-mode && !root.welcome && !root.text-editor-open && !root.comment-editor-open : Rectangle {
                 x: max(8px, (parent.width - self.width) / 2);
                 y: parent.height - self.height - 14px;
-                width: min(parent.width - 16px, 792px);
+                width: min(parent.width - 16px, 860px);
                 height: 46px;
                 border-radius: 12px;
                 background: #161b24ee;
@@ -7277,6 +7538,17 @@ export component MainWindow inherits Window {
                         primary: root.tool-mode == 4;
                         clicked => {
                             root.set-tool(root.tool-mode == 4 ? 0 : 4);
+                            keys.focus();
+                        }
+                    }
+
+                    ToolButton {
+                        text: "Highlight";
+                        width: 78px;
+                        height: 30px;
+                        primary: root.tool-mode == 2;
+                        clicked => {
+                            root.set-tool(root.tool-mode == 2 ? 0 : 2);
                             keys.focus();
                         }
                     }
@@ -7410,6 +7682,19 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle {
+                            height: 1px;
+                            background: #ffffff1f;
+                        }
+
+                        if root.selection-active : ContextMenuRow {
+                            text: "Copy selected text";
+                            clicked => {
+                                root.context-copy-selection();
+                                keys.focus();
+                            }
+                        }
+
+                        if root.selection-active : Rectangle {
                             height: 1px;
                             background: #ffffff1f;
                         }

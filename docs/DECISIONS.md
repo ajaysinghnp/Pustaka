@@ -555,6 +555,7 @@ Status values: `proposed`, `accepted`, `superseded`.
 - **Consequences:**
   - Document keys/preferences continue to be independent of cover mode; toggling may adjust the current reading position.
   - One-page PDFs ignore PDF cover mode and keep synthetic covers.
+  - Refined by D-033: in PDF-cover mode the generated hardcover parts blend with the cover page's sampled edge tone and the page is drawn at its natural page rectangle rather than stretched across the board.
 
 ## D-030 — Shell-side drawing/text annotations, page image copy/export, and presentation mode
 
@@ -579,3 +580,94 @@ Status values: `proposed`, `accepted`, `superseded`.
   - Annotation data is device-local per document; clearing a page/document removes overlay data but never edits the PDF.
   - Presentation mode toggles fullscreen and restores the prior fullscreen state on exit or document close.
   - `arboard` now enables its `image-data` feature (and transitive image dependencies) in the desktop platform crate.
+
+## D-031 — Copy selected text from the page context menu
+
+- **Status:** accepted
+- **Date:** 2026-12-24
+- **Context:** Right-clicking a page while text was selected opened the in-app context menu, but the menu had no Copy action for the active selection, forcing readers back to the floating selection bar or Ctrl/Cmd+C.
+- **Decision:**
+  - When `selection-active` is true, render a "Copy selected text" `ContextMenuRow` at the top of the page context menu (after the page-label caption and before page rotation), followed by a separator.
+  - Add a `context-copy-selection` Slint callback wired to the existing `copy_selection` logic; activating it closes the context menu, copies the selection through the platform clipboard, and preserves the selection so it remains visible and repeatable.
+- **Why:**
+  - Copy is the most common action on selected text and belongs at the top of a native-style context menu.
+  - Reusing the existing selection copy path keeps clipboard behavior and status messages identical to the floating bar and Edit menu.
+- **Alternatives considered:**
+  - **Always show a disabled Copy row** — rejected; the menu is already long and selection-specific actions should appear only when applicable.
+  - **Clear the selection after copying** — rejected; existing Copy behavior leaves the selection visible for further actions.
+- **Consequences:**
+  - The context menu height adjusts automatically when a selection is present; no persistent data or core contract changes are needed.
+
+## D-032 — Content-aware flip trigger zones
+
+- **Status:** accepted
+- **Date:** 2026-12-24
+- **Context:** The corner and side-edge page-turn triggers were large fixed rectangles layered above the text-selection surface. On pages with small margins or content near the edges, readers could hover and preview the fold but could not start a text selection there because the trigger intercepted the click.
+- **Decision:**
+  - Compute the display-normalized bounding box of every visible page's extracted text (rotated with the page's shell rotation) in `push_text_overlays`, and derive empty left/right/top/bottom margins around it.
+  - Expose six normalized margin properties (`prev-edge/top/bottom-margin`, `next-edge/top/bottom-margin`) to Slint. Clamp the corner and edge `TouchArea` widths/heights to those margins (plus the existing hardcover overhang), so triggers occupy only the empty frame outside text/content.
+  - In single-page view both prev and next triggers use that page's margins; pages with no text boxes keep the full trigger reach (default margin 1.0), and closed covers are unchanged.
+- **Why:**
+  - Content-aware geometry resolves the conflict between keeping flip triggers on top for hover previews and allowing text selection at page edges without adding pointer-routing callbacks or moving selection surfaces above the triggers.
+  - Reusing the existing `PageText` geometry keeps the shell aligned with the portable text-selection contract and avoids new PDF queries.
+- **Alternatives considered:**
+  - **Move the selection surface above the triggers whenever Select/Highlight is armed** — rejected; restores the earlier problem where the flip affordance could not be hovered/clicked near corners.
+  - **Shrink triggers to fixed small pixel strips** — rejected; still overlaps text on PDFs with narrow margins and wastes trigger area on pages with wide margins.
+- **Consequences:**
+  - Flip/peel hover previews appear only while the pointer is in the empty margin around page text; text-heavy pages may have small turn-trigger zones at the page edge (the hardcover overhang still responds).
+  - Refines D-028's statement that outer corners/edges always belong to page-turn triggers; they now do so only outside text/content bounds.
+  - No persistent state or core contract changes; rotating a page recomputes the margins for the rotated text bounds.
+
+## D-033 — Blend PDF cover pages across generated hardcover parts
+
+- **Status:** accepted
+- **Date:** 2026-12-24
+- **Context:** With PDF first/last pages used as covers, the closed board still showed default hardcover leftovers (brown/gold spine strip, raised bands, board-edge thickness, warm sheen, border) and the outer casing/transition chrome kept the leather palette. Stretching the cover image across the enlarged board also zoomed/distorted the page content.
+- **Decision:**
+  - Sample the median color of the rendered cover image's border pixels in Rust and expose `front-cover-tint` / `back-cover-tint` to Slint (fallback `#f7f4ee`).
+  - In `ClosedHardcover` PDF-cover mode, paint the PDF cover image at the exact page rectangle (`art-x/art-y/art-width/art-height`) so the page is not zoomed or stretched, fill the generated overhang/spine/rim with the sampled tint, and render the spine strip, raised bands, board thickness, and sheen as neutral/tinted shading rather than brown/gold leather.
+  - Blend the open-book casing, cover-transition endpaper backdrop, `CoverPlate` background, turning board thickness, and edge-on board cross-section with the sampled cover tint(s) while keeping all generated hardcover structure (overhang, spines, hinges, board thickness, tooling shapes).
+- **Why:**
+  - Cover artwork stays at its natural aspect while the hardcover remains a realistic generated object that visually continues the PDF page's edge color (usually white).
+  - Sampling the border instead of hardcoding white also blends colored/dark PDF covers.
+- **Alternatives considered:**
+  - **Stretch/zoom the PDF page across the full hardcover board** — rejected; distorts the cover and obscures the natural page frame.
+  - **Remove the generated hardcover rim/spine/edge parts in PDF-cover mode** — rejected; loses the hardcover book identity.
+  - **Hardcode a white extension color** — rejected; leaves visible seams on non-white covers.
+- **Consequences:**
+  - Non-uniform cover edges use one median tone for the extended parts, so covers with multicolored borders may show a subtle transition at the page edge.
+  - Toggling PDF cover mode recomputes tints during refresh; no persistent state or core contract changes.
+
+## D-034 — Highlight tool in the presentation floating toolbar
+
+- **Status:** accepted
+- **Date:** 2026-12-24
+- **Context:** Presentation mode's bottom bar exposed Draw and Text annotation tools but not Highlight, so readers could not highlight text while presenting without leaving presentation mode.
+- **Decision:**
+  - Add a `Highlight` `ToolButton` to the presentation floating toolbar between Draw and Text, toggling `tool-mode` 2 via the existing `set-tool` path and showing the active state; widen the bar cap from 792px to 860px to fit it.
+- **Why:**
+  - Reuses the existing Highlight tool drag/apply/remove behavior and current highlight color, keeping presentation and normal reading tools consistent.
+- **Alternatives considered:**
+  - **Add highlight-color swatches to the presentation bar** — deferred; the current color persists from the main toolbar and keeps the presentation bar compact.
+- **Consequences:**
+  - Highlighting works in presentation mode using the currently selected highlight color; no new Rust callbacks or persistent state are required.
+
+## D-035 — Open-hardcover casing depth and rolled-in corners
+
+- **Status:** accepted
+- **Date:** 2026-12-24
+- **Context:** In the open hardcover view (pages inside with only the cover edges visible around them), the page block looked pasted onto the cover casing: there was no gutter shadow, lip, or corner turn-in separating pages from the cover, and the hardcover corners read flat.
+- **Decision:**
+  - Add a `HardcoverCasingDepth` overlay anchored to the existing page rectangle within the `52px × 36px` hardcover overhang.
+  - Paint a recessed gutter shadow along the top, bottom, left, and right edges of the page block.
+  - Paint rolled/turned-in cover lips along the top, bottom, and fore-edges (left/right), leaving the spine side untouched.
+  - Add 45-degree turned-in corner folds where the three rolled edges meet, plus small rolled corner tips tucked over the page corners for extra depth.
+- **Why:**
+  - Neutral shadow/highlight tones blend with both default hardcover colors and PDF-sampled cover tints.
+  - Working in the existing overhang geometry preserves cover sizing, page aspect, flip triggers, and transitions without changing core rendering.
+- **Alternatives considered:**
+  - **Shrink/inset the page rectangles** — rejected; would change book aspect, page size, and trigger geometry across spread/single modes.
+  - **Modify only the outer casing gradient** — rejected; could not express rolled lips, 45-degree corner folds, or edge gutter shadows.
+- **Consequences:**
+  - The open-hardcover overlay is purely visual (no pointer interception); corner roll tips slightly overlap page corners by design.
+  - Closed hardcover and cover-transition states are unchanged except where the casing shell is already shown.

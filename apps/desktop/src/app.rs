@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use pustaka_contract::{
     DocumentEngine, DocumentHandle, DocumentSource, HighlightColor, InkColor, NormalizedPoint,
+    NormalizedRect,
     PageComment, PageIndex, PageInfo, PageStroke, PageText, PageTextAnnotation, PustakaError,
     ReaderAction, ReaderState, RenderRequest, RenderedPage, SearchMatch, SearchOptions,
     TextHighlight, TextRange, Viewport, A4_ASPECT,
@@ -22,7 +23,7 @@ use pustaka_platform_desktop::{
 };
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 use slint::{
-    ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
+    Color, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
 };
 
 use crate::{
@@ -32,6 +33,9 @@ use crate::{
 
 /// Long edge (in pixels) used when rasterizing a page for the reader stage.
 const PAGE_RENDER_LONG_EDGE: f32 = 1400.0;
+
+/// Fallback paper tone used when a PDF cover's edge color is unavailable.
+const DEFAULT_COVER_TINT: Color = Color::from_rgb_u8(0xf7, 0xf4, 0xee);
 const PAGE_CACHE_MAX_PAGES: usize = 24;
 const PAGE_CACHE_MAX_BYTES: usize = 160 * 1024 * 1024;
 const FLIP_DURATION: Duration = Duration::from_millis(420);
@@ -279,6 +283,27 @@ struct SelectionDrag {
 struct TextSelection {
     page_index: PageIndex,
     range: TextRange,
+}
+
+/// Empty margins around a page's text/content bounding box in display-
+/// normalized coordinates. Flip triggers are confined to these margins.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ContentMargins {
+    left: f32,
+    right: f32,
+    top: f32,
+    bottom: f32,
+}
+
+impl Default for ContentMargins {
+    fn default() -> Self {
+        Self {
+            left: 1.0,
+            right: 1.0,
+            top: 1.0,
+            bottom: 1.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -928,6 +953,57 @@ fn saved_highlights_for_page(
     rects
 }
 
+/// Empty margins around the page's text/content bounds after the shell's
+/// clockwise page rotation. Returns `None` when the page has no text boxes,
+/// leaving the full hover/flip trigger reach available.
+fn page_content_margins(
+    state: &AppState,
+    page: PageIndex,
+    rotation: u16,
+) -> Option<ContentMargins> {
+    let text = state.page_texts.get(&page)?;
+    content_margins_for_text(text, rotation)
+}
+
+fn content_margins_for_text(text: &PageText, rotation: u16) -> Option<ContentMargins> {
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for item in &text.chars {
+        let rect = item.rect;
+        if rect.width <= 0.0
+            || rect.height <= 0.0
+            || !rect.x.is_finite()
+            || !rect.y.is_finite()
+            || !rect.width.is_finite()
+            || !rect.height.is_finite()
+        {
+            continue;
+        }
+        min_x = min_x.min(rect.x);
+        min_y = min_y.min(rect.y);
+        max_x = max_x.max(rect.x + rect.width);
+        max_y = max_y.max(rect.y + rect.height);
+    }
+    if !min_x.is_finite() || !min_y.is_finite() {
+        return None;
+    }
+    let bounds = NormalizedRect {
+        x: min_x,
+        y: min_y,
+        width: max_x - min_x,
+        height: max_y - min_y,
+    }
+    .rotated_clockwise(rotation);
+    Some(ContentMargins {
+        left: bounds.x.clamp(0.0, 1.0),
+        right: (1.0 - bounds.x - bounds.width).clamp(0.0, 1.0),
+        top: bounds.y.clamp(0.0, 1.0),
+        bottom: (1.0 - bounds.y - bounds.height).clamp(0.0, 1.0),
+    })
+}
+
 fn selection_for_page(
     state: &AppState,
     page: Option<PageIndex>,
@@ -1174,28 +1250,35 @@ fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
         }
     }
 
-    let needed: Vec<PageIndex> = visible
-        .iter()
-        .copied()
-        .filter(|page| {
-            state
-                .highlights
-                .iter()
-                .any(|highlight| highlight.page_index == *page)
-                || state
-                    .selection
-                    .map(|selection| selection.page_index == *page)
-                    .unwrap_or(false)
-        })
-        .collect();
-    for page in needed {
-        state.ensure_page_text(page);
+    // Load text for every visible page so both selection overlays and the
+    // content-aware flip trigger margins know where the page text sits.
+    for page in &visible {
+        state.ensure_page_text(*page);
     }
 
     let left = visible.first().copied();
     let right = visible.get(1).copied();
     let left_rotation = rotations.first().copied().unwrap_or(0);
     let right_rotation = rotations.get(1).copied().unwrap_or(0);
+    let left_margins = left
+        .and_then(|page| page_content_margins(state, page, left_rotation))
+        .unwrap_or_default();
+    let right_margins = right
+        .and_then(|page| page_content_margins(state, page, right_rotation))
+        .unwrap_or_else(|| {
+            // Single-page view shows the left page across the whole book, so
+            // both side triggers must respect that page's content margins.
+            let spread = state
+                .session
+                .as_ref()
+                .map(|session| session.state().spread)
+                .unwrap_or(false);
+            if spread {
+                ContentMargins::default()
+            } else {
+                left_margins
+            }
+        });
 
     ui.set_left_saved_highlights(ModelRc::new(VecModel::from(saved_highlights_for_page(
         state,
@@ -1245,6 +1328,12 @@ fn push_text_overlays(ui: &MainWindow, state: &mut AppState) {
         TextTool::Draw => 4,
         TextTool::Text => 5,
     });
+    ui.set_prev_edge_margin(left_margins.left);
+    ui.set_prev_top_margin(left_margins.top);
+    ui.set_prev_bottom_margin(left_margins.bottom);
+    ui.set_next_edge_margin(right_margins.right);
+    ui.set_next_top_margin(right_margins.top);
+    ui.set_next_bottom_margin(right_margins.bottom);
     ui.set_ink_color(ink_kind(state.ink_color));
     ui.set_ink_width(state.ink_width_index);
     ui.set_presentation_mode(state.presentation_mode);
@@ -1568,6 +1657,12 @@ fn open_context_menu(
     });
     state.selection_drag = None;
     push_context_menu(ui, state);
+}
+
+fn context_copy_selection(ui: &MainWindow, state: &mut AppState) {
+    close_context_menu(ui, state);
+    copy_selection(ui, state);
+    sync_auto_tool(ui, state);
 }
 
 fn context_rotate(ui: &MainWindow, state: &mut AppState, clockwise: bool) {
@@ -3135,6 +3230,60 @@ fn to_image(page: &RenderedPage) -> Image {
     Image::from_rgba8(buffer)
 }
 
+/// Sample the median color around a rendered cover page's border so the
+/// generated hardcover rim, spine, and board edges blend with the PDF page
+/// instead of showing the default leather palette.
+fn cover_tint_from_image(image: &Image) -> Option<Color> {
+    let buffer = image.to_rgba8()?;
+    let width = buffer.width();
+    let height = buffer.height();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let pixels = buffer.as_slice();
+    let inset_x = (width / 64).max(1).min(width / 2);
+    let inset_y = (height / 64).max(1).min(height / 2);
+    let stride_x = (width / 64).max(1);
+    let stride_y = (height / 64).max(1);
+    let mut samples: Vec<(u8, u8, u8)> = Vec::new();
+    let mut push = |x: u32, y: u32| {
+        let pixel = pixels[(y * width + x) as usize];
+        if pixel.a > 0 {
+            samples.push((pixel.r, pixel.g, pixel.b));
+        }
+    };
+
+    let left = inset_x.min(width - 1);
+    let right = (width - 1 - inset_x).max(left);
+    let top = inset_y.min(height - 1);
+    let bottom = (height - 1 - inset_y).max(top);
+    let mut x = left;
+    while x <= right {
+        push(x, top);
+        push(x, bottom);
+        x = x.saturating_add(stride_x);
+    }
+    let mut y = top;
+    while y <= bottom {
+        push(left, y);
+        push(right, y);
+        y = y.saturating_add(stride_y);
+    }
+    if samples.is_empty() {
+        return None;
+    }
+    let median = |channel: fn(&(u8, u8, u8)) -> u8| {
+        let mut values: Vec<u8> = samples.iter().map(channel).collect();
+        values.sort_unstable();
+        values[values.len() / 2]
+    };
+    Some(Color::from_rgb_u8(
+        median(|p| p.0),
+        median(|p| p.1),
+        median(|p| p.2),
+    ))
+}
+
 fn viewport_from(ui: &MainWindow) -> Viewport {
     let size = ui.window().size();
     let scale = ui.window().scale_factor().max(0.1);
@@ -3199,6 +3348,8 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
         ui.set_text_editor_open(false);
         ui.set_front_cover_image(Image::default());
         ui.set_back_cover_image(Image::default());
+        ui.set_front_cover_tint(DEFAULT_COVER_TINT);
+        ui.set_back_cover_tint(DEFAULT_COVER_TINT);
         ui.set_welcome(true);
         ui.set_doc_title("Pustaka".into());
         ui.set_doc_author("".into());
@@ -3265,11 +3416,17 @@ pub fn refresh(ui: &MainWindow, state: &mut AppState) {
             .unwrap_or_else(|| reader.page_count.saturating_sub(1));
         let front_image = state.page_image(front, 0).unwrap_or_default();
         let back_image = state.page_image(back, 0).unwrap_or_default();
+        ui.set_front_cover_tint(
+            cover_tint_from_image(&front_image).unwrap_or(DEFAULT_COVER_TINT),
+        );
+        ui.set_back_cover_tint(cover_tint_from_image(&back_image).unwrap_or(DEFAULT_COVER_TINT));
         ui.set_front_cover_image(front_image);
         ui.set_back_cover_image(back_image);
     } else {
         ui.set_front_cover_image(Image::default());
         ui.set_back_cover_image(Image::default());
+        ui.set_front_cover_tint(DEFAULT_COVER_TINT);
+        ui.set_back_cover_tint(DEFAULT_COVER_TINT);
     }
 
     if let Some(handle) = state.handle {
@@ -5083,6 +5240,18 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
         }
     });
 
+    ui.on_context_copy_selection({
+        let state = state.clone();
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    context_copy_selection(&ui, &mut state);
+                }
+            }
+        }
+    });
+
     ui.on_context_rotate({
         let state = state.clone();
         let weak = weak.clone();
@@ -5757,7 +5926,7 @@ pub fn wire(ui: &MainWindow, state: Rc<RefCell<AppState>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pustaka_contract::NormalizedRect;
+    use pustaka_contract::{NormalizedRect, PageTextChar};
 
     fn spread_session(page_count: u32) -> ReaderSession {
         ReaderSession::new(
@@ -5990,6 +6159,68 @@ mod tests {
         };
         assert_eq!(render_dimensions(&intrinsically_rotated, 0), rotated);
         assert_eq!(render_dimensions(&intrinsically_rotated, 90), normal);
+    }
+
+    #[test]
+    fn content_margins_follow_text_bounds_and_rotation() {
+        let text = PageText {
+            chars: vec![
+                PageTextChar {
+                    ch: 'A',
+                    rect: NormalizedRect {
+                        x: 0.2,
+                        y: 0.1,
+                        width: 0.6,
+                        height: 0.8,
+                    },
+                },
+                // Zero-area control chars must not affect content bounds.
+                PageTextChar {
+                    ch: '\n',
+                    rect: NormalizedRect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 0.0,
+                        height: 0.0,
+                    },
+                },
+            ],
+        };
+        let margins = content_margins_for_text(&text, 0).expect("text bounds");
+        assert!((margins.left - 0.2).abs() < 1e-6);
+        assert!((margins.right - 0.2).abs() < 1e-6);
+        assert!((margins.top - 0.1).abs() < 1e-6);
+        assert!((margins.bottom - 0.1).abs() < 1e-6);
+
+        let rotated = content_margins_for_text(&text, 90).expect("rotated bounds");
+        assert!((rotated.left - 0.1).abs() < 1e-6);
+        assert!((rotated.right - 0.1).abs() < 1e-6);
+        assert!((rotated.top - 0.2).abs() < 1e-6);
+        assert!((rotated.bottom - 0.2).abs() < 1e-6);
+
+        assert_eq!(content_margins_for_text(&PageText::default(), 0), None);
+    }
+
+    #[test]
+    fn cover_tint_samples_border_and_ignores_center_content() {
+        let (width, height) = (16u32, 24u32);
+        let border = [220u8, 30, 40, 255];
+        let center = [255u8, 255, 255, 255];
+        let mut pixels = vec![center; (width * height) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                if x < 2 || x >= width - 2 || y < 2 || y >= height - 2 {
+                    pixels[(y * width + x) as usize] = border;
+                }
+            }
+        }
+        let pixels: Vec<u8> = pixels.into_iter().flatten().collect();
+        let image = Image::from_rgba8(SharedPixelBuffer::clone_from_slice(&pixels, width, height));
+        assert_eq!(
+            cover_tint_from_image(&image),
+            Some(Color::from_rgb_u8(220, 30, 40))
+        );
+        assert_eq!(cover_tint_from_image(&Image::default()), None);
     }
 
     #[test]

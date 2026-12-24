@@ -76,7 +76,9 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - FR-R4: User can navigate via TOC/outline when present.
 - FR-R5: Current page / total pages are always visible.
 - FR-R6: Page-turn animation reflects direction and progress.
-- FR-R7: Users can optionally treat the PDF's first and last pages as the physical hardcovers (default off); the hardcover board, spine, tooling, colors, and aspect are preserved and cover pages are skipped in interior navigation.
+- FR-R7: Users can optionally treat the PDF's first and last pages as the physical hardcovers (default off); the PDF cover is drawn at its natural page rectangle (no zoom/stretch), the generated hardcover overhang, spine, hinge, and edge structure are preserved but their tones blend with the cover page's sampled edge color, and cover pages are skipped in interior navigation.
+- FR-R8: Page-turn corner/edge triggers are confined to the empty margins outside a page's text/content bounds so text near page edges remains selectable; pages without text keep the full trigger reach.
+- FR-R9: In the open hardcover view (pages inside, only cover edges visible), the page block is visually separated from the cover casing by a recessed gutter shadow, rolled cover lips along the top, bottom, and fore-edges, and 45-degree turned-in hardcover corners with rolled tips.
 
 ### 6.3 View
 - FR-V1: Single-page and spread modes are supported.
@@ -84,7 +86,7 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - FR-V3: Fullscreen mode is supported on desktop.
 - FR-V4: Layout responds to window resize.
 - FR-V5: Rendering preserves page aspect ratio and readability.
-- FR-V6: Presentation mode enters fullscreen, hides reader chrome, keeps page navigation and annotation visibility/tools available, and exits cleanly via Esc/F5 restoring prior fullscreen state.
+- FR-V6: Presentation mode enters fullscreen, hides reader chrome, keeps page navigation and annotation visibility/tools (including Draw, Highlight, and Text) available, and exits cleanly via Esc/F5 restoring prior fullscreen state.
 
 ### 6.4 Platform (desktop Phase 1)
 - FR-P1: App runs on Windows, macOS, Linux.
@@ -94,7 +96,7 @@ Nice-to-have (Phase 1 if feasible, otherwise Phase 1.x):
 - FR-P5: The app window remembers its screen location and size across restarts.
 
 ### 6.5 Annotations and page context (desktop Phase 1.x)
-- FR-A1: Right-clicking a page opens an in-app context menu anchored at the click with actions for that clicked page/target.
+- FR-A1: Right-clicking a page opens an in-app context menu anchored at the click with actions for that clicked page/target; while a text selection is active, a Copy selected text action appears first.
 - FR-A2: Users can choose a highlight color before selecting text, recolor an existing highlight, remove one highlight, clear highlights on the clicked page, and clear all highlights in the document.
 - FR-A3: A Comment tool attaches comments to a page location; comments persist per document and can be viewed, jumped to, edited, and deleted.
 - FR-A4: The welcome Tools launcher lists common PDF tools (split, merge, compress, export/convert, import, and others) that open template/placeholder pages; deeper tool functionality is intentionally deferred.
